@@ -1536,7 +1536,7 @@ export const drawColumnHeaders = (
 
 export const drawAppendRow = (ctx: CanvasRenderingContext2D, props: IAppendRowDrawerProps) => {
   const { x, y, width, height, theme, isHover, coordInstance, spriteManager } = props;
-  const { appendRowBgHovered, iconSizeSM, cellBg, cellLineColor } = theme;
+  const { appendRowBgHovered, iconSizeSM, cellBg, cellLineColor, fontFamily, fontSizeSM } = theme;
   const { columnInitSize } = coordInstance;
   const halfIconSize = iconSizeSM / 2;
 
@@ -1562,6 +1562,33 @@ export const drawAppendRow = (ctx: CanvasRenderingContext2D, props: IAppendRowDr
     y: y + height / 2 - halfIconSize + 0.5,
     size: iconSizeSM,
     theme,
+  });
+
+  // TOAI importer: ZIP import button rendered on the append-row
+  const label = '⬆ 导入 ZIP';
+  const btnH = Math.min(22, height - 6);
+  const btnPadX = 10;
+  ctx.font = `500 ${fontSizeSM - 1}px ${fontFamily}`;
+  const btnW = Math.ceil(ctx.measureText(label).width + btnPadX * 2);
+  const btnX = x + columnInitSize + 8;
+  const btnY = y + (height - btnH) / 2;
+  drawRect(ctx, {
+    x: btnX + 0.5,
+    y: btnY + 0.5,
+    width: btnW,
+    height: btnH,
+    radius: 4,
+    fill: hexToRGBA('#4f46e5', 0.08),
+    stroke: hexToRGBA('#4f46e5', 0.35),
+  });
+  drawSingleLineText(ctx, {
+    x: btnX + btnW / 2,
+    y: btnY + btnH / 2,
+    text: label,
+    fill: '#4f46e5',
+    fontSize: fontSizeSM - 1,
+    textAlign: 'center',
+    verticalAlign: 'middle',
   });
   ctx.restore();
 };
