@@ -43,11 +43,13 @@ import { SettingOpenApiModule } from './features/setting/open-api/setting-open-a
 import { BaseShareModule } from './features/base-share/base-share.module';
 import { ShareModule } from './features/share/share.module';
 import { SpaceModule } from './features/space/space.module';
+import { StatsModule } from './features/stats/stats.module';
 import { TemplateOpenApiModule } from './features/template/template-open-api.module';
 import { TrashModule } from './features/trash/trash.module';
 import { UndoRedoModule } from './features/undo-redo/open-api/undo-redo.module';
 import { UserModule } from './features/user/user.module';
 import { V2Module } from './features/v2/v2.module';
+import { ZipImportModule } from './features/zip-import/zip-import.module';
 import { GlobalModule } from './global/global.module';
 import { InitBootstrapProvider } from './global/init-bootstrap.provider';
 import { LoggerModule } from './logger/logger.module';
@@ -106,6 +108,8 @@ export const appModules = {
     ObservabilityModule,
     BuiltinAssetsInitModule,
     V2Module,
+    ZipImportModule,
+    StatsModule,
   ],
   providers: [InitBootstrapProvider],
 };
