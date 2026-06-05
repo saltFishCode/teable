@@ -33,7 +33,7 @@ import {
   TooltipTrigger,
 } from '@teable/ui-lib/shadcn/ui/tooltip';
 import { Tree, TreeDragLine, TreeItem, TreeItemLabel } from '@teable/ui-lib/shadcn/ui/tree';
-import { ChevronDownIcon, CopyPlus, ShieldCheck } from 'lucide-react';
+import { Check, ChevronDownIcon, CopyPlus, Pencil, ShieldCheck, X } from 'lucide-react';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'next-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -65,6 +65,8 @@ import { BaseNodeMore } from './BaseNodeMore';
 import { BaseNodeShareIndicator, useSharedNodeIds } from './BaseNodeShareIndicator';
 import { BaseNodeStarButton } from './BaseNodeStarButton';
 import {
+  buildProductionTemplateFields,
+  DEFAULT_PRODUCTION_TEMPLATE_NAME,
   getSingleTableTemplateFolder,
   getSingleTableTemplateItems,
   SINGLE_TABLE_TEMPLATE_FOLDER_NAME,
@@ -161,12 +163,14 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
         defaultName: '新模板',
         newTemplate: '新增模板',
         empty: '暂无模板',
+        addDefaultTemplate: '添加默认模板',
       }
     : {
         title: 'Single-table templates',
         defaultName: 'New template',
         newTemplate: 'New template',
         empty: 'No templates yet',
+        addDefaultTemplate: 'Add default template',
       };
   const baseId = useBaseId() as string;
   const router = useRouter();
@@ -212,6 +216,8 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const focusedNodeIdRef = useRef<string | null>(null);
   const [selectedItems, setSelectedItems] = useState<string[]>([]);
+  const [editingTemplateNodeId, setEditingTemplateNodeId] = useState<string | null>(null);
+  const [editingTemplateName, setEditingTemplateName] = useState('');
   const [expandedItemsMap, setExpandedItemsMap] = useLocalStorage<Record<string, string[]>>(
     LocalStorageKeys.BaseNodeTreeExpandedItems,
     {}
@@ -461,6 +467,30 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
     [treeItems]
   );
   const singleTableTemplates = useMemo(() => getSingleTableTemplateItems(treeItems), [treeItems]);
+  const hasDefaultProductionTemplate = useMemo(
+    () => singleTableTemplates.some((template) => template.name === DEFAULT_PRODUCTION_TEMPLATE_NAME),
+    [singleTableTemplates]
+  );
+  const hiddenTemplateNodeIds = useMemo(() => {
+    const folderId = singleTableTemplateFolder?.id;
+    if (!folderId) {
+      return new Set<string>();
+    }
+
+    const hiddenIds = new Set<string>();
+    const stack = [folderId];
+    while (stack.length) {
+      const nodeId = stack.pop();
+      if (!nodeId || hiddenIds.has(nodeId)) {
+        continue;
+      }
+      hiddenIds.add(nodeId);
+      const node = treeItems[nodeId];
+      node?.children?.forEach((childId) => stack.push(childId));
+    }
+
+    return hiddenIds;
+  }, [singleTableTemplateFolder?.id, treeItems]);
 
   const openTableResource = useCallback(
     (tableId: string) => {
@@ -505,6 +535,21 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
     });
   }, [curdHooks, ensureSingleTableTemplateFolder, fieldRos, singleTableTemplateText.defaultName, tTable]);
 
+  const createDefaultProductionTemplate = useCallback(async () => {
+    const folder = await ensureSingleTableTemplateFolder();
+    if (!folder) {
+      return;
+    }
+
+    await curdHooks.createNode({
+      resourceType: BaseNodeResourceType.Table,
+      parentId: folder.id,
+      fields: buildProductionTemplateFields(),
+      views: [{ name: tTable('view.category.table'), type: ViewType.Grid }],
+      name: DEFAULT_PRODUCTION_TEMPLATE_NAME,
+    });
+  }, [curdHooks, ensureSingleTableTemplateFolder, tTable]);
+
   const createTableFromSingleTemplate = useCallback(
     async (template: (typeof singleTableTemplates)[number]) => {
       const duplicatedNode = await curdHooks.duplicateNode(template.nodeId, {
@@ -524,6 +569,31 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
     },
     [createSuccefulyCallback, curdHooks, singleTableTemplateFolder?.id, tables]
   );
+
+  const startRenameTemplate = useCallback((template: (typeof singleTableTemplates)[number]) => {
+    setEditingTemplateNodeId(template.nodeId);
+    setEditingTemplateName(template.name);
+  }, []);
+
+  const cancelRenameTemplate = useCallback(() => {
+    setEditingTemplateNodeId(null);
+    setEditingTemplateName('');
+  }, []);
+
+  const submitRenameTemplate = useCallback(async () => {
+    if (!editingTemplateNodeId) {
+      return;
+    }
+
+    const nextName = editingTemplateName.trim();
+    const currentTemplate = singleTableTemplates.find((template) => template.nodeId === editingTemplateNodeId);
+
+    if (nextName && currentTemplate && nextName !== currentTemplate.name) {
+      await curdHooks.updateNode(editingTemplateNodeId, { name: nextName });
+    }
+
+    cancelRenameTemplate();
+  }, [cancelRenameTemplate, curdHooks, editingTemplateName, editingTemplateNodeId, singleTableTemplates]);
 
   useEffect(() => {
     treeItemsRef.current = treeItems;
@@ -746,6 +816,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
             const nodeId = item.getId();
             const node = item.getItemData();
             if (!node || Object.keys(node).length === 0) return null;
+            if (hiddenTemplateNodeIds.has(nodeId)) return null;
             const { resourceType, resourceId } = node;
             const name = getNodeName(node);
             const isPinned = pinMap?.[resourceId];
@@ -810,6 +881,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
             const nodeId = item.getId();
             const node = item.getItemData();
             if (!node || Object.keys(node).length === 0) return null;
+            if (hiddenTemplateNodeIds.has(nodeId)) return null;
             const { resourceType, resourceId } = node;
             const name = getNodeName(node);
             const isHighlighted = highlightedTableId === resourceId;
@@ -1029,30 +1101,92 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
           <div className="text-xs font-medium text-muted-foreground">
             {singleTableTemplateText.title}
           </div>
-          <Button
-            variant="outline"
-            size="xs"
-            className="w-full justify-start"
-            onClick={() => void createSingleTableTemplate()}
-          >
-            <Table2 className="size-4" />
-            <span className="truncate">{singleTableTemplateText.newTemplate}</span>
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="xs"
+              className="flex-1 justify-start"
+              onClick={() => void createSingleTableTemplate()}
+            >
+              <Table2 className="size-4" />
+              <span className="truncate">{singleTableTemplateText.newTemplate}</span>
+            </Button>
+            {!hasDefaultProductionTemplate && (
+              <Button
+                variant="outline"
+                size="xs"
+                className="flex-1 justify-start"
+                onClick={() => void createDefaultProductionTemplate()}
+              >
+                <Table2 className="size-4" />
+                <span className="truncate">{singleTableTemplateText.addDefaultTemplate}</span>
+              </Button>
+            )}
+          </div>
           {singleTableTemplates.length > 0 ? (
             <div className="flex flex-col gap-1">
               {singleTableTemplates.map((template) => (
                 <div key={template.nodeId} className="flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    className="h-7 flex-1 justify-start overflow-hidden"
-                    onClick={() => openTableResource(template.resourceId)}
-                  >
-                    <Table2 className="size-4 shrink-0" />
-                    <span className="truncate" title={template.name}>
-                      {template.name}
-                    </span>
-                  </Button>
+                  {editingTemplateNodeId === template.nodeId ? (
+                    <div className="flex h-7 flex-1 items-center gap-1 rounded-md border bg-background px-2">
+                      <Table2 className="size-4 shrink-0 text-muted-foreground" />
+                      <Input
+                        value={editingTemplateName}
+                        onChange={(e) => setEditingTemplateName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            void submitRenameTemplate();
+                          }
+                          if (e.key === 'Escape') {
+                            cancelRenameTemplate();
+                          }
+                        }}
+                        autoFocus
+                        className="h-6 border-0 px-0 text-xs shadow-none focus-visible:ring-0"
+                      />
+                    </div>
+                  ) : (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      className="h-7 flex-1 justify-start overflow-hidden"
+                      onClick={() => openTableResource(template.resourceId)}
+                    >
+                      <Table2 className="size-4 shrink-0" />
+                      <span className="truncate" title={template.name}>
+                        {template.name}
+                      </span>
+                    </Button>
+                  )}
+                  {editingTemplateNodeId === template.nodeId ? (
+                    <>
+                      <Button
+                        variant="outline"
+                        size="icon-xs"
+                        className="shrink-0"
+                        onClick={() => void submitRenameTemplate()}
+                      >
+                        <Check className="size-3.5" />
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="icon-xs"
+                        className="shrink-0"
+                        onClick={cancelRenameTemplate}
+                      >
+                        <X className="size-3.5" />
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="icon-xs"
+                      className="shrink-0"
+                      onClick={() => startRenameTemplate(template)}
+                    >
+                      <Pencil className="size-3.5" />
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     size="icon-xs"

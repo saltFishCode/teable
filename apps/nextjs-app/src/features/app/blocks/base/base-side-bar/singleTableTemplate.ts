@@ -1,8 +1,10 @@
+import { FieldType, type IFieldRo } from '@teable/core';
 import { BaseNodeResourceType } from '@teable/openapi';
 import { getNodeName, ROOT_ID } from '../base-node/hooks';
 import type { TreeItemData } from '../base-node/hooks';
 
 export const SINGLE_TABLE_TEMPLATE_FOLDER_NAME = 'Table Templates';
+export const DEFAULT_PRODUCTION_TEMPLATE_NAME = '制片模板';
 
 export type SingleTableTemplateItem = {
   nodeId: string;
@@ -39,3 +41,127 @@ export const getSingleTableTemplateItems = (
       name: getNodeName(node),
     }));
 };
+
+const productionStatusChoices = [
+  { name: '未分配' },
+  { name: '制作中' },
+  { name: '检查中' },
+  { name: '检查ok' },
+  { name: '已提交' },
+  { name: '返修中' },
+];
+
+const settlementStatusChoices = [
+  { name: '已请款' },
+  { name: '已结算' },
+  { name: '下月请款' },
+  { name: '下月结算' },
+];
+
+const createTextField = (name: string, extra?: Partial<IFieldRo>): IFieldRo => ({
+  name,
+  type: FieldType.SingleLineText,
+  ...extra,
+});
+
+const createNumberField = (name: string, extra?: Partial<IFieldRo>): IFieldRo => ({
+  name,
+  type: FieldType.Number,
+  ...extra,
+});
+
+const createDateField = (name: string, extra?: Partial<IFieldRo>): IFieldRo => ({
+  name,
+  type: FieldType.Date,
+  ...extra,
+});
+
+const createLongTextField = (name: string): IFieldRo => ({
+  name,
+  type: FieldType.LongText,
+});
+
+const createProductionStatusField = (name: string): IFieldRo => ({
+  name,
+  type: FieldType.SingleSelect,
+  options: { choices: productionStatusChoices, preventAutoNewOptions: true },
+});
+
+const createSettlementStatusField = (name: string): IFieldRo => ({
+  name,
+  type: FieldType.SingleSelect,
+  options: { choices: settlementStatusChoices, preventAutoNewOptions: true },
+});
+
+export const buildProductionTemplateFields = (): IFieldRo[] => [
+  { name: '序号', type: FieldType.SingleLineText, isPrimary: true } as IFieldRo,
+  createTextField('项目名'),
+  createDateField('下发日期'),
+  createTextField('分类'),
+  createTextField('传票'),
+  createDateField('纳期'),
+  createTextField('镜头号'),
+
+  createDateField('一原纳期'),
+  createNumberField('一原卡数'),
+  createTextField('一原等级'),
+  createTextField('一原人员'),
+  createNumberField('一原个人计件'),
+  createTextField('一原检查人员'),
+  createProductionStatusField('一原制作状态'),
+  createSettlementStatusField('一原结算状态'),
+  createLongTextField('一原备注'),
+
+  createDateField('一原作监纳期'),
+  createNumberField('一原作监卡数'),
+  createTextField('一原作监等级'),
+  createTextField('一原作监人员'),
+  createNumberField('一原作监个人计件'),
+  createProductionStatusField('一原作监制作状态'),
+  createSettlementStatusField('一原作监结算状态'),
+  createLongTextField('一原作监备注'),
+
+  createDateField('二原纳期'),
+  createNumberField('二原卡数'),
+  createTextField('二原等级'),
+  createTextField('二原人员'),
+  createNumberField('二原个人计件'),
+  createProductionStatusField('二原制作状态'),
+  createSettlementStatusField('二原结算状态'),
+  createLongTextField('二原备注'),
+
+  createDateField('二原作监纳期'),
+  createNumberField('二原作监卡数'),
+  createTextField('二原作监等级'),
+  createTextField('二原作监人员'),
+  createNumberField('二原作监个人计件'),
+  createProductionStatusField('二原作监制作状态'),
+  createSettlementStatusField('二原作监结算状态'),
+  createLongTextField('二原作监备注'),
+
+  createDateField('动画纳期'),
+  createNumberField('动画张数'),
+  createTextField('动画等级'),
+  createTextField('动画人员'),
+  createNumberField('动画个人计件'),
+  createNumberField('动检张数'),
+  createTextField('动检人员'),
+  createProductionStatusField('动检状态'),
+  createProductionStatusField('动画制作状态'),
+  createSettlementStatusField('动画结算状态'),
+  createLongTextField('动画备注'),
+
+  createDateField('上色纳期'),
+  createNumberField('上色张数'),
+  createTextField('上色等级'),
+  createTextField('上色人员'),
+  createNumberField('上色个人计件'),
+  createNumberField('色检张数'),
+  createTextField('色检人员'),
+  createProductionStatusField('色检状态'),
+  createProductionStatusField('上色制作状态'),
+  createSettlementStatusField('上色结算状态'),
+  createLongTextField('上色备注'),
+
+  createTextField('提交制片'),
+];
