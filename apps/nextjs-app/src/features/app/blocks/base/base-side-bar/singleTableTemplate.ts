@@ -5,6 +5,8 @@ import type { TreeItemData } from '../base-node/hooks';
 
 export const SINGLE_TABLE_TEMPLATE_FOLDER_NAME = 'Table Templates';
 export const DEFAULT_PRODUCTION_TEMPLATE_NAME = '制片模板';
+export const PRODUCTION_TEMPLATE_FROZEN_COLUMN_COUNT = 6;
+export const PRODUCTION_TEMPLATE_FROZEN_FIELD_NAME = '镜头号';
 
 export type SingleTableTemplateItem = {
   nodeId: string;
@@ -94,13 +96,12 @@ const createSettlementStatusField = (name: string): IFieldRo => ({
 });
 
 export const buildProductionTemplateFields = (): IFieldRo[] => [
-  { name: '序号', type: FieldType.SingleLineText, isPrimary: true } as IFieldRo,
-  createTextField('项目名'),
+  { name: '项目名', type: FieldType.SingleLineText, isPrimary: true } as IFieldRo,
   createDateField('下发日期'),
   createTextField('分类'),
   createTextField('传票'),
   createDateField('纳期'),
-  createTextField('镜头号'),
+  createTextField(PRODUCTION_TEMPLATE_FROZEN_FIELD_NAME),
 
   createDateField('一原纳期'),
   createNumberField('一原卡数'),
@@ -164,4 +165,14 @@ export const buildProductionTemplateFields = (): IFieldRo[] => [
   createLongTextField('上色备注'),
 
   createTextField('提交制片'),
+];
+
+export const buildProductionTemplateViews = (gridViewName: string) => [
+  {
+    name: gridViewName,
+    type: 'grid' as const,
+    options: {
+      frozenColumnCount: PRODUCTION_TEMPLATE_FROZEN_COLUMN_COUNT,
+    },
+  },
 ];

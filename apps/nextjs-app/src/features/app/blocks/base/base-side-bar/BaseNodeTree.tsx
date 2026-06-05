@@ -9,9 +9,10 @@ import type {
   IBaseNodeAppResourceMeta,
   IBaseNodeTableResourceMeta,
 } from '@teable/openapi';
-import { BaseNodeResourceType } from '@teable/openapi';
+import { BaseNodeResourceType, getFields, updateViewOptions } from '@teable/openapi';
 import { LocalStorageKeys, ReactQueryKeys } from '@teable/sdk/config';
 import { useBaseId, useBasePermission, useTables } from '@teable/sdk/hooks';
+import { useConfirm } from '@teable/ui-lib/base/dialog/confirm-modal';
 import {
   AssistiveTreeDescription,
   createOnDropHandler,
@@ -33,7 +34,7 @@ import {
   TooltipTrigger,
 } from '@teable/ui-lib/shadcn/ui/tooltip';
 import { Tree, TreeDragLine, TreeItem, TreeItemLabel } from '@teable/ui-lib/shadcn/ui/tree';
-import { Check, ChevronDownIcon, CopyPlus, Pencil, ShieldCheck, X } from 'lucide-react';
+import { Check, ChevronDownIcon, CopyPlus, Pencil, ShieldCheck, Trash, X } from 'lucide-react';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'next-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -66,6 +67,9 @@ import { BaseNodeShareIndicator, useSharedNodeIds } from './BaseNodeShareIndicat
 import { BaseNodeStarButton } from './BaseNodeStarButton';
 import {
   buildProductionTemplateFields,
+  PRODUCTION_TEMPLATE_FROZEN_COLUMN_COUNT,
+  PRODUCTION_TEMPLATE_FROZEN_FIELD_NAME,
+  buildProductionTemplateViews,
   DEFAULT_PRODUCTION_TEMPLATE_NAME,
   getSingleTableTemplateFolder,
   getSingleTableTemplateItems,
@@ -155,6 +159,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
   const { mode = 'edit', emptyText, onPrimaryAction } = props;
   const isEditMode = mode === 'edit';
   const queryClient = useQueryClient();
+  const { confirm: confirmModal } = useConfirm();
   const { t, i18n } = useTranslation(['common', 'table']);
   const { t: tTable } = useTranslation('table');
   const singleTableTemplateText = i18n.language.startsWith('zh')
@@ -189,6 +194,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
   const canCreateApp = !isCommunity && Boolean(aiChatEnabled && permission?.['app|create']);
   const canCreateFolder = Boolean(permission?.['base|update']);
   const canUpdateTable = Boolean(permission?.['table|update']);
+  const canDeleteTable = Boolean(permission?.['table|delete']);
 
   const canCreateResource =
     isEditMode &&
@@ -535,20 +541,48 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
     });
   }, [curdHooks, ensureSingleTableTemplateFolder, fieldRos, singleTableTemplateText.defaultName, tTable]);
 
+  const applyProductionTemplateFreeze = useCallback(
+    async (node: IBaseNodeVo) => {
+      if (node.resourceType !== BaseNodeResourceType.Table) {
+        return;
+      }
+
+      const viewId = node.resourceMeta?.defaultViewId;
+      if (!viewId) {
+        return;
+      }
+
+      const { data: fields } = await getFields(node.resourceId);
+      const frozenField = fields.find((field) => field.name === PRODUCTION_TEMPLATE_FROZEN_FIELD_NAME);
+      if (!frozenField) {
+        return;
+      }
+
+      await updateViewOptions(node.resourceId, viewId, {
+        options: {
+          frozenFieldId: frozenField.id,
+          frozenColumnCount: PRODUCTION_TEMPLATE_FROZEN_COLUMN_COUNT,
+        },
+      });
+    },
+    []
+  );
+
   const createDefaultProductionTemplate = useCallback(async () => {
     const folder = await ensureSingleTableTemplateFolder();
     if (!folder) {
       return;
     }
 
-    await curdHooks.createNode({
+    const templateNode = await curdHooks.createNode({
       resourceType: BaseNodeResourceType.Table,
       parentId: folder.id,
       fields: buildProductionTemplateFields(),
-      views: [{ name: tTable('view.category.table'), type: ViewType.Grid }],
+      views: buildProductionTemplateViews(tTable('view.category.table')),
       name: DEFAULT_PRODUCTION_TEMPLATE_NAME,
     });
-  }, [curdHooks, ensureSingleTableTemplateFolder, tTable]);
+    await applyProductionTemplateFreeze(templateNode);
+  }, [applyProductionTemplateFreeze, curdHooks, ensureSingleTableTemplateFolder, tTable]);
 
   const createTableFromSingleTemplate = useCallback(
     async (template: (typeof singleTableTemplates)[number]) => {
@@ -594,6 +628,31 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
 
     cancelRenameTemplate();
   }, [cancelRenameTemplate, curdHooks, editingTemplateName, editingTemplateNodeId, singleTableTemplates]);
+
+  const deleteTemplate = useCallback(
+    async (template: (typeof singleTableTemplates)[number]) => {
+      const confirmed = await confirmModal({
+        title: `${t('actions.delete')} ${t('noun.table').toLowerCase()}`,
+        description: t('actions.deleteTip', {
+          name: template.name,
+        }),
+        confirmText: t('trash.addToTrash'),
+        cancelText: t('actions.cancel'),
+        confirmButtonVariant: 'default',
+      });
+
+      if (!confirmed) {
+        return;
+      }
+
+      if (editingTemplateNodeId === template.nodeId) {
+        cancelRenameTemplate();
+      }
+
+      await curdHooks.deleteNode(template.nodeId, false);
+    },
+    [cancelRenameTemplate, confirmModal, curdHooks, editingTemplateNodeId, singleTableTemplates, t]
+  );
 
   useEffect(() => {
     treeItemsRef.current = treeItems;
@@ -1195,6 +1254,16 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
                   >
                     <CopyPlus className="size-3.5" />
                   </Button>
+                  {canDeleteTable && (
+                    <Button
+                      variant="outline"
+                      size="icon-xs"
+                      className="shrink-0"
+                      onClick={() => void deleteTemplate(template)}
+                    >
+                      <Trash className="size-3.5" />
+                    </Button>
+                  )}
                 </div>
               ))}
             </div>
