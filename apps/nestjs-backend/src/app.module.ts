@@ -60,6 +60,46 @@ import { WsModule } from './ws/ws.module';
 // to avoid sporadic timeout errors when resources are under pressure
 const isTestOrCI = process.env.CI || process.env.NODE_ENV === 'test' || process.env.VITEST;
 const CONDITIONAL_MODULE_TIMEOUT = isTestOrCI ? 60000 : 5000;
+// #region debug-point B:app-module-bootstrap
+(() => {
+  const fs = require('fs');
+  const path = require('path');
+  const envCandidates = [
+    path.resolve(process.cwd(), '.dbg/nestjs-dev-errors.env'),
+    path.resolve(process.cwd(), '../../.dbg/nestjs-dev-errors.env'),
+  ];
+  let debugServerUrl = 'http://127.0.0.1:7777/event';
+  let debugSessionId = 'nestjs-dev-errors';
+  for (const envPath of envCandidates) {
+    try {
+      const envContent = fs.readFileSync(envPath, 'utf8');
+      debugServerUrl = envContent.match(/DEBUG_SERVER_URL=(.+)/)?.[1] || debugServerUrl;
+      debugSessionId = envContent.match(/DEBUG_SESSION_ID=(.+)/)?.[1] || debugSessionId;
+      break;
+    } catch {}
+  }
+  fetch(debugServerUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      sessionId: debugSessionId,
+      runId: 'pre-fix',
+      hypothesisId: 'B',
+      location: 'apps/nestjs-backend/src/app.module.ts',
+      msg: '[DEBUG] app module evaluated',
+      data: {
+        cwd: process.cwd(),
+        nodeEnv: process.env.NODE_ENV ?? null,
+        vitest: process.env.VITEST ?? null,
+        ci: process.env.CI ?? null,
+        isTestOrCI,
+        conditionalModuleTimeout: CONDITIONAL_MODULE_TIMEOUT,
+      },
+      ts: Date.now(),
+    }),
+  }).catch(() => {});
+})();
+// #endregion
 
 export const appModules = {
   imports: [

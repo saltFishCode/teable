@@ -107,7 +107,7 @@ export class RecordsBatchUpdatedRealtimeProjection implements IEventHandler<Reco
             }
 
             yield* (
-              await realtimeEngine.applyChange(context, docId, batchedChanges, {
+              await realtimeEngine.applyChange(context, docId!, batchedChanges, {
                 version: update.oldVersion,
               })
             ).safeUnwrap();

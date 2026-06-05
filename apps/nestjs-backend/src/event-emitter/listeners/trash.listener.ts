@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { PrismaService } from '@teable/db-main-prisma';
-import { ResourceType } from '@teable/openapi';
+import { BaseNodeResourceType, ResourceType } from '@teable/openapi';
 import type {
   SpaceDeleteEvent,
   BaseDeleteEvent,
@@ -75,23 +75,35 @@ export class TrashListener {
       case Events.APP_DELETE: {
         resourceId = payload.appId;
         resourceType = ResourceType.App;
-        const app = await this.prismaService.app.findUnique({
-          where: { id: resourceId },
-          select: { id: true, baseId: true, deletedTime: true },
+        const appNode = await this.prismaService.baseNode.findUnique({
+          where: {
+            baseId_resourceType_resourceId: {
+              baseId: payload.baseId,
+              resourceType: BaseNodeResourceType.App,
+              resourceId,
+            },
+          },
+          select: { id: true, baseId: true },
         });
-        deletedTime = app?.deletedTime;
-        parentId = app?.baseId;
+        deletedTime = new Date();
+        parentId = appNode?.baseId ?? payload.baseId;
         break;
       }
       case Events.WORKFLOW_DELETE: {
         resourceId = payload.workflowId;
         resourceType = ResourceType.Workflow;
-        const workflow = await this.prismaService.workflow.findUnique({
-          where: { id: resourceId },
-          select: { id: true, baseId: true, deletedTime: true },
+        const workflowNode = await this.prismaService.baseNode.findUnique({
+          where: {
+            baseId_resourceType_resourceId: {
+              baseId: payload.baseId,
+              resourceType: BaseNodeResourceType.Workflow,
+              resourceId,
+            },
+          },
+          select: { id: true, baseId: true },
         });
-        deletedTime = workflow?.deletedTime;
-        parentId = workflow?.baseId;
+        deletedTime = new Date();
+        parentId = workflowNode?.baseId ?? payload.baseId;
         break;
       }
     }

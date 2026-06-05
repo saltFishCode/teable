@@ -11,6 +11,7 @@ import type { EventType, IEventHandler } from '../EventHandler';
 import { getEventHandlerRole, getEventHandlerTokens } from '../EventHandler';
 import type { IExecutionContext } from '../ExecutionContext';
 import type { IClassToken, IHandlerResolver } from '../HandlerResolver';
+import type { ISpan } from '../Tracer';
 import { TeableSpanAttributes } from '../Tracer';
 
 export type AsyncEventBusScheduler = (task: () => Promise<void>) => void;
@@ -301,7 +302,7 @@ export class AsyncMemoryEventBus implements IEventBus {
       return;
     }
 
-    let span;
+    let span: ISpan;
     try {
       span = tracer.startSpan('teable.AsyncMemoryEventBus.projectionGroup', {
         [TeableSpanAttributes.VERSION]: 'v2',

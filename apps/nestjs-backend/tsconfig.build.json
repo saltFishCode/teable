@@ -5,6 +5,7 @@
     "test",
     "dist",
     "**/*spec.ts",
+    "**/*.test.ts",
     "vitest-e2e.setup.ts",
     "vitest-e2e.config.ts",
     "vitest.config.ts"

@@ -12,6 +12,39 @@ module.exports = function (options, webpack) {
     acc[entryName] = file;
     return acc;
   }, {});
+  // #region debug-point A:webpack-dev-config
+  (() => {
+    const fs = require('fs');
+    const envPath = path.join(__dirname, '../../.dbg/nestjs-dev-errors.env');
+    let debugServerUrl = 'http://127.0.0.1:7777/event';
+    let debugSessionId = 'nestjs-dev-errors';
+    try {
+      const envContent = fs.readFileSync(envPath, 'utf8');
+      debugServerUrl = envContent.match(/DEBUG_SERVER_URL=(.+)/)?.[1] || debugServerUrl;
+      debugSessionId = envContent.match(/DEBUG_SESSION_ID=(.+)/)?.[1] || debugSessionId;
+    } catch {}
+    fetch(debugServerUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: debugSessionId,
+        runId: 'pre-fix',
+        hypothesisId: 'A',
+        location: 'apps/nestjs-backend/webpack.dev.js',
+        msg: '[DEBUG] webpack dev config evaluated',
+        data: {
+          optionsEntry: options.entry,
+          forkTsCheckerConfigs: options.plugins
+            .filter((plugin) => plugin instanceof ForkTsCheckerWebpackPlugin)
+            .map((plugin) => plugin.options?.typescript?.configFile ?? 'unknown'),
+          watchIgnored: ['**/test/**', '**/*.spec.ts', '**/node_modules/**', '**/i18n.generated.ts'],
+          loaderExclude: ['/node_modules/', '/.e2e-spec.ts$/'],
+        },
+        ts: Date.now(),
+      }),
+    }).catch(() => {});
+  })();
+  // #endregion
   return {
     ...options,
     entry: {
@@ -31,7 +64,7 @@ module.exports = function (options, webpack) {
     ],
     // ignore tests hot reload
     watchOptions: {
-      ignored: ['**/test/**', '**/*.spec.ts', '**/node_modules/**', '**/i18n.generated.ts'],
+      ignored: ['**/test/**', '**/*.spec.ts', '**/*.test.ts', '**/node_modules/**', '**/i18n.generated.ts'],
       poll: 1000,
     },
     module: {
@@ -43,7 +76,7 @@ module.exports = function (options, webpack) {
             transpileOnly: true,
             happyPackMode: true,
           },
-          exclude: [/node_modules/, /.e2e-spec.ts$/],
+          exclude: [/node_modules/, /\.e2e-spec\.ts$/, /\.test\.ts$/],
         },
       ],
     },
@@ -62,7 +95,7 @@ module.exports = function (options, webpack) {
       new webpack.HotModuleReplacementPlugin(),
       new ForkTsCheckerWebpackPlugin({
         typescript: {
-          configFile: 'tsconfig.json',
+          configFile: 'tsconfig.build.json',
           memoryLimit: 4096,
         },
       }),
