@@ -1,0 +1,96 @@
+    context: "BuiltinAssetsInitService"
+ERROR in ./src/features/selection/selection.controller.test.ts:96:7
+TS2322: Type 'Mock<{ (): IClsStore; <R = undefined, T extends "origin" | "user" | "permissions" | "cookie" | "spaceId" | "organization" | "useV2" | "template" | "appId" | "oldField" | "baseShare" | ... 7486 more ... | "dataLoaderCache.cacheKeys" = any, P = DeepPropertyType<...>>(key?: symbol | ... 1 more ... | undefined): TypeIfU...' is not assignable to type 'MockInstance<{ (): IClsStore; <R = undefined, T extends "origin" | "user" | "permissions" | "cookie" | "spaceId" | "organization" | "useV2" | "template" | "appId" | "oldField" | "baseShare" | ... 7486 more ... | "dataLoaderCache.cacheKeys" = any, P = DeepPropertyType<...>>(key?: symbol | ... 1 more ... | undefined):...'.
+  Type 'Mock<{ (): IClsStore; <R = undefined, T extends "origin" | "user" | "permissions" | "cookie" | "spaceId" | "organization" | "useV2" | "template" | "appId" | "oldField" | "baseShare" | ... 7486 more ... | "dataLoaderCache.cacheKeys" = any, P = DeepPropertyType<...>>(key?: symbol | ... 1 more ... | undefined): TypeIfU...' is not assignable to type '{ (): IClsStore; <R = undefined, T extends "origin" | "user" | "permissions" | "cookie" | "spaceId" | "organization" | "useV2" | "template" | "appId" | "oldField" | "baseShare" | "tx" | ... 7485 more ... | "dataLoaderCache.cacheKeys" = any, P = DeepPropertyType<...>>(key?: symbol | ... 1 more ... | undefined): TypeI...'.
+    Type 'unknown' is not assignable to type 'IClsStore'.
+    94 |     };
+    95 |     cls = {
+  > 96 |       get: vi.fn(),
+       |       ^^^
+    97 |     };
+    98 |
+    99 |     controller = new SelectionController(
+
+ERROR in ./src/features/selection/selection.controller.test.ts:266:21
+TS2538: Type 'symbol' cannot be used as an index type.
+    264 |         v2Feature: 'deleteRecord',
+    265 |       };
+  > 266 |       return values[key];
+        |                     ^^^
+    267 |     });
+    268 |     const response = createMockSseResponse();
+    269 |
+
+ERROR in ./src/features/selection/selection.controller.test.ts:266:21
+TS2538: Type 'undefined' cannot be used as an index type.
+    264 |         v2Feature: 'deleteRecord',
+    265 |       };
+  > 266 |       return values[key];
+        |                     ^^^
+    267 |     });
+    268 |     const response = createMockSseResponse();
+    269 |
+
+ERROR in ./src/features/selection/selection.controller.test.ts:527:21
+TS2538: Type 'symbol' cannot be used as an index type.
+    525 |         useV2: true,
+    526 |       };
+  > 527 |       return values[key];
+        |                     ^^^
+    528 |     });
+    529 |
+    530 |     async function* createStream(): AsyncIterable<IPasteSelectionStreamEvent> {
+
+ERROR in ./src/features/selection/selection.controller.test.ts:527:21
+TS2538: Type 'undefined' cannot be used as an index type.
+    525 |         useV2: true,
+    526 |       };
+  > 527 |       return values[key];
+        |                     ^^^
+    528 |     });
+    529 |
+    530 |     async function* createStream(): AsyncIterable<IPasteSelectionStreamEvent> {
+
+ERROR in ../../packages/v2/adapter-realtime-sharedb/src/ShareDbWebSocketServer.ts:3:33
+TS7016: Could not find a declaration file for module '@teamwork/websocket-json-stream'. '/home/zxiph/REPO/teable/node_modules/.pnpm/@teamwork+websocket-json-stream@2.0.0/node_modules/@teamwork/websocket-json-stream/index.js' implicitly has an 'any' type.
+  Try `npm i --save-dev @types/teamwork__websocket-json-stream` if it exists or add a new declaration (.d.ts) file containing `declare module '@teamwork/websocket-json-stream';`
+    1 | import type { ILogger } from '@teable/v2-core';
+    2 | import { NoopLogger } from '@teable/v2-core';
+  > 3 | import WebSocketJSONStream from '@teamwork/websocket-json-stream';
+      |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    4 | import type ShareDbClass from 'sharedb';
+    5 |
+    6 | export type WebSocketServer = {
+
+ERROR in ../../packages/v2/core/src/application/projections/RecordsBatchUpdatedRealtimeProjection.ts:110:57
+TS2345: Argument of type 'RealtimeDocId | undefined' is not assignable to parameter of type 'RealtimeDocId'.
+  Type 'undefined' is not assignable to type 'RealtimeDocId'.
+    108 |
+    109 |             yield* (
+  > 110 |               await realtimeEngine.applyChange(context, docId, batchedChanges, {
+        |                                                         ^^^^^
+    111 |                 version: update.oldVersion,
+    112 |               })
+    113 |             ).safeUnwrap();
+
+ERROR in ../../packages/v2/core/src/ports/memory/AsyncMemoryEventBus.ts:304:9
+TS7034: Variable 'span' implicitly has type 'any' in some locations where its type cannot be determined.
+    302 |     }
+    303 |
+  > 304 |     let span;
+        |         ^^^^
+    305 |     try {
+    306 |       span = tracer.startSpan('teable.AsyncMemoryEventBus.projectionGroup', {
+    307 |         [TeableSpanAttributes.VERSION]: 'v2',
+
+ERROR in ../../packages/v2/core/src/ports/memory/AsyncMemoryEventBus.ts:327:9
+TS7005: Variable 'span' implicitly has an 'any' type.
+    325 |         await callback();
+    326 |       } finally {
+  > 327 |         span.end();
+        |         ^^^^
+    328 |       }
+    329 |     });
+    330 |   }
+
+Found 9 errors in 36435 ms.

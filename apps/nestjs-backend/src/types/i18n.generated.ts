@@ -1705,6 +1705,15 @@ export type I18nTranslations = {
             "id": string;
         };
         "noPermissionToCreateBase": string;
+        "singleTableTemplate": {
+            "title": string;
+            "empty": string;
+            "defaultName": string;
+            "actions": {
+                "newTemplate": string;
+                "createFromTemplate": string;
+            };
+        };
         "chat": {
             "responseInterrupted": string;
             "serverError": string;

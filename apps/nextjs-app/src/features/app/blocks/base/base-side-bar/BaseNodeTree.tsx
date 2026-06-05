@@ -1,7 +1,8 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { MoreHorizontal } from '@teable/icons';
+import { getUniqName, ViewType } from '@teable/core';
+import { MoreHorizontal, Table2 } from '@teable/icons';
 import type {
   IBaseNodeVo,
   IBaseNodeWorkflowResourceMeta,
@@ -10,7 +11,7 @@ import type {
 } from '@teable/openapi';
 import { BaseNodeResourceType } from '@teable/openapi';
 import { LocalStorageKeys, ReactQueryKeys } from '@teable/sdk/config';
-import { useBaseId, useBasePermission } from '@teable/sdk/hooks';
+import { useBaseId, useBasePermission, useTables } from '@teable/sdk/hooks';
 import {
   AssistiveTreeDescription,
   createOnDropHandler,
@@ -32,7 +33,7 @@ import {
   TooltipTrigger,
 } from '@teable/ui-lib/shadcn/ui/tooltip';
 import { Tree, TreeDragLine, TreeItem, TreeItemLabel } from '@teable/ui-lib/shadcn/ui/tree';
-import { ChevronDownIcon, ShieldCheck } from 'lucide-react';
+import { ChevronDownIcon, CopyPlus, ShieldCheck } from 'lucide-react';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'next-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -46,6 +47,7 @@ import { useDisableAIAction } from '@/features/app/hooks/useDisableAIAction';
 import { useIsCommunity } from '@/features/app/hooks/useIsCommunity';
 import { useSetting } from '@/features/app/hooks/useSetting';
 import { usePinMap } from '../../space/usePinMap';
+import { useDefaultFields } from '../../table-list/useAddTable';
 import { useTableHref } from '../../table-list/useTableHref';
 import { useGridSearchStore } from '../../view/grid/useGridSearchStore';
 import {
@@ -62,6 +64,11 @@ import { BaseNodeAddResourceButton } from './BaseNodeAddResourceButton';
 import { BaseNodeMore } from './BaseNodeMore';
 import { BaseNodeShareIndicator, useSharedNodeIds } from './BaseNodeShareIndicator';
 import { BaseNodeStarButton } from './BaseNodeStarButton';
+import {
+  getSingleTableTemplateFolder,
+  getSingleTableTemplateItems,
+  SINGLE_TABLE_TEMPLATE_FOLDER_NAME,
+} from './singleTableTemplate';
 
 const INDENTATION_WIDTH = 24;
 const GROUP_ACTIVE_WIDTH_CLS =
@@ -146,7 +153,21 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
   const { mode = 'edit', emptyText, onPrimaryAction } = props;
   const isEditMode = mode === 'edit';
   const queryClient = useQueryClient();
-  const { t } = useTranslation(['common', 'table']);
+  const { t, i18n } = useTranslation(['common', 'table']);
+  const { t: tTable } = useTranslation('table');
+  const singleTableTemplateText = i18n.language.startsWith('zh')
+    ? {
+        title: '单表模板',
+        defaultName: '新模板',
+        newTemplate: '新增模板',
+        empty: '暂无模板',
+      }
+    : {
+        title: 'Single-table templates',
+        defaultName: 'New template',
+        newTemplate: 'New template',
+        empty: 'No templates yet',
+      };
   const baseId = useBaseId() as string;
   const router = useRouter();
   const baseResource = useBaseResource();
@@ -174,6 +195,8 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
   const { sharedNodeIds } = useSharedNodeIds();
 
   const { isLoading, maxFolderDepth, treeItems, setTreeItems } = useBaseNodeContext();
+  const fieldRos = useDefaultFields();
+  const tables = useTables();
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -432,6 +455,75 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
     onCreateSuccess: createSuccefulyCallback,
     onUpdateSuccess: updateSuccefulyCallback,
   });
+
+  const singleTableTemplateFolder = useMemo(
+    () => getSingleTableTemplateFolder(treeItems),
+    [treeItems]
+  );
+  const singleTableTemplates = useMemo(() => getSingleTableTemplateItems(treeItems), [treeItems]);
+
+  const openTableResource = useCallback(
+    (tableId: string) => {
+      const viewId = tableViewIdsMap[tableId];
+      const url = tableHrefMap[tableId];
+      if (!url) {
+        return;
+      }
+
+      router.push({ pathname: url }, undefined, {
+        shallow: Boolean(viewId),
+      });
+    },
+    [router, tableHrefMap, tableViewIdsMap]
+  );
+
+  const ensureSingleTableTemplateFolder = useCallback(async () => {
+    const existingFolder = getSingleTableTemplateFolder(treeItemsRef.current);
+    if (existingFolder) {
+      return existingFolder;
+    }
+
+    return await curdHooks.createNode({
+      resourceType: BaseNodeResourceType.Folder,
+      parentId: ROOT_ID,
+      name: SINGLE_TABLE_TEMPLATE_FOLDER_NAME,
+    });
+  }, [curdHooks]);
+
+  const createSingleTableTemplate = useCallback(async () => {
+    const folder = await ensureSingleTableTemplateFolder();
+    if (!folder) {
+      return;
+    }
+
+    await curdHooks.createNode({
+      resourceType: BaseNodeResourceType.Table,
+      parentId: folder.id,
+      fields: fieldRos,
+      views: [{ name: tTable('view.category.table'), type: ViewType.Grid }],
+      name: singleTableTemplateText.defaultName,
+    });
+  }, [curdHooks, ensureSingleTableTemplateFolder, fieldRos, singleTableTemplateText.defaultName, tTable]);
+
+  const createTableFromSingleTemplate = useCallback(
+    async (template: (typeof singleTableTemplates)[number]) => {
+      const duplicatedNode = await curdHooks.duplicateNode(template.nodeId, {
+        name: getUniqName(
+          template.name,
+          tables.map((table) => table.name)
+        ),
+        includeRecords: false,
+      });
+
+      const movedNode =
+        duplicatedNode.parentId === singleTableTemplateFolder?.id
+          ? await curdHooks.moveNode(duplicatedNode.id, { parentId: null })
+          : duplicatedNode;
+
+      createSuccefulyCallback(movedNode);
+    },
+    [createSuccefulyCallback, curdHooks, singleTableTemplateFolder?.id, tables]
+  );
 
   useEffect(() => {
     treeItemsRef.current = treeItems;
@@ -932,6 +1024,53 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
 
   return (
     <>
+      {isEditMode && canCreateTable && (
+        <div className="flex w-full flex-col gap-2 px-4 pb-2 pt-4">
+          <div className="text-xs font-medium text-muted-foreground">
+            {singleTableTemplateText.title}
+          </div>
+          <Button
+            variant="outline"
+            size="xs"
+            className="w-full justify-start"
+            onClick={() => void createSingleTableTemplate()}
+          >
+            <Table2 className="size-4" />
+            <span className="truncate">{singleTableTemplateText.newTemplate}</span>
+          </Button>
+          {singleTableTemplates.length > 0 ? (
+            <div className="flex flex-col gap-1">
+              {singleTableTemplates.map((template) => (
+                <div key={template.nodeId} className="flex items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="h-7 flex-1 justify-start overflow-hidden"
+                    onClick={() => openTableResource(template.resourceId)}
+                  >
+                    <Table2 className="size-4 shrink-0" />
+                    <span className="truncate" title={template.name}>
+                      {template.name}
+                    </span>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon-xs"
+                    className="shrink-0"
+                    onClick={() => void createTableFromSingleTemplate(template)}
+                  >
+                    <CopyPlus className="size-3.5" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
+              {singleTableTemplateText.empty}
+            </div>
+          )}
+        </div>
+      )}
       {canCreateResource && (
         <div className="flex w-full flex-col px-4 pb-2 pt-4">
           <TooltipProvider>
@@ -946,6 +1085,9 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
                     canCreateDashboard={canCreateDashboard}
                     canCreateWorkflow={canCreateWorkflow}
                     canCreateApp={canCreateApp}
+                    singleTableTemplates={singleTableTemplates}
+                    onCreateSingleTableTemplate={createSingleTableTemplate}
+                    onCreateTableFromTemplate={createTableFromSingleTemplate}
                   >
                     <Button
                       variant={'outline'}

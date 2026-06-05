@@ -1351,6 +1351,15 @@
     "createResource": "Create",
     "noPermissionToCreateResource": "You don't have permission to create, please contact owner"
   },
+  "singleTableTemplate": {
+    "title": "Single-table templates",
+    "empty": "No templates yet",
+    "defaultName": "New template",
+    "actions": {
+      "newTemplate": "New template",
+      "createFromTemplate": "Create from template"
+    }
+  },
   "credit": {
     "title": "Credit",
     "leftAmount": "Credits left",

@@ -1348,6 +1348,15 @@
     "createResource": "创建",
     "noPermissionToCreateResource": "您没有权限创建，请联系管理员"
   },
+  "singleTableTemplate": {
+    "title": "单表模板",
+    "empty": "暂无模板",
+    "defaultName": "新模板",
+    "actions": {
+      "newTemplate": "新增模板",
+      "createFromTemplate": "从模板新增表"
+    }
+  },
   "credit": {
     "title": "算力",
     "leftAmount": "剩余算力",

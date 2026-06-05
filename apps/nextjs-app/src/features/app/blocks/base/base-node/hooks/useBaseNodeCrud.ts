@@ -92,7 +92,7 @@ export const useBaseNodeCrud = (props?: IUseBaseNodeCrudOptions) => {
       const parentId = cleanParentId(rawParentId);
       const name = rawName ?? t('common:untitled');
       const nodes = Object.values(treeItems);
-      await createNodeFn({
+      return await createNodeFn({
         ...params,
         parentId,
         name: getUniqName(

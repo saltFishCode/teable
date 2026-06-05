@@ -1,6 +1,6 @@
 import { getUniqName, ViewType } from '@teable/core';
 import { FileCsv, FileExcel, Slack, Table2 } from '@teable/icons';
-import type { ICreateBaseNodeRo } from '@teable/openapi';
+import type { IBaseNodeVo, ICreateBaseNodeRo } from '@teable/openapi';
 import { BaseNodeResourceType, SUPPORTEDTYPE } from '@teable/openapi';
 import { useTables } from '@teable/sdk';
 import {
@@ -8,15 +8,20 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@teable/ui-lib';
 import { Button } from '@teable/ui-lib/shadcn/ui/button';
+import { CopyPlus } from 'lucide-react';
 import { useTranslation } from 'next-i18next';
 import { useState } from 'react';
 import { TableImport } from '../../import-table';
 import { useDefaultFields } from '../../table-list/useAddTable';
 import { BaseNodeResourceIconMap, ROOT_ID } from '../base-node/hooks';
+import type { SingleTableTemplateItem } from './singleTableTemplate';
 
 interface BaseNodeAddResourceButtonProps {
   parentId?: string;
@@ -25,7 +30,10 @@ interface BaseNodeAddResourceButtonProps {
   canCreateDashboard?: boolean;
   canCreateWorkflow?: boolean;
   canCreateApp?: boolean;
-  createNode: (params: ICreateBaseNodeRo) => Promise<void>;
+  createNode: (params: ICreateBaseNodeRo) => Promise<IBaseNodeVo>;
+  singleTableTemplates?: SingleTableTemplateItem[];
+  onCreateSingleTableTemplate?: () => Promise<void>;
+  onCreateTableFromTemplate?: (template: SingleTableTemplateItem) => Promise<void>;
   children: React.ReactNode;
 }
 
@@ -39,8 +47,24 @@ export const BaseNodeAddResourceButton = (props: BaseNodeAddResourceButtonProps)
     canCreateDashboard,
     canCreateWorkflow,
     canCreateApp,
+    singleTableTemplates = [],
+    onCreateSingleTableTemplate,
+    onCreateTableFromTemplate,
   } = props;
-  const { t } = useTranslation(['table', 'common']);
+  const { t, i18n } = useTranslation(['table', 'common']);
+  const singleTableTemplateText = i18n.language.startsWith('zh')
+    ? {
+        title: '单表模板',
+        newTemplate: '新增模板',
+        createFromTemplate: '从模板新增表',
+        empty: '暂无模板',
+      }
+    : {
+        title: 'Single-table templates',
+        newTemplate: 'New template',
+        createFromTemplate: 'Create from template',
+        empty: 'No templates yet',
+      };
   const [tableImportdialogVisible, setTableImportdialogVisible] = useState(false);
   const [fileType, setFileType] = useState<SUPPORTEDTYPE>(SUPPORTEDTYPE.CSV);
   const importFile = (type: SUPPORTEDTYPE) => {
@@ -50,6 +74,57 @@ export const BaseNodeAddResourceButton = (props: BaseNodeAddResourceButtonProps)
 
   const fieldRos = useDefaultFields();
   const tables = useTables();
+
+  const SingleTableTemplateMenuItems = () => {
+    if (!canCreateTable) return null;
+    if (parentId && parentId !== ROOT_ID) return null;
+
+    return (
+      <>
+        <DropdownMenuLabel className="px-4 text-xs font-normal text-muted-foreground">
+          {singleTableTemplateText.title}
+        </DropdownMenuLabel>
+        <DropdownMenuItem
+          onClick={() => {
+            void onCreateSingleTableTemplate?.();
+          }}
+          className="cursor-pointer"
+        >
+          <Button variant="ghost" size="xs" className="h-4">
+            <Table2 className="size-4" />
+            {singleTableTemplateText.newTemplate}
+          </Button>
+        </DropdownMenuItem>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <div className="flex items-center gap-2">
+              <CopyPlus className="size-4" />
+              <span>{singleTableTemplateText.createFromTemplate}</span>
+            </div>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="max-h-72 w-64 overflow-y-auto">
+            {singleTableTemplates.length ? (
+              singleTableTemplates.map((template) => (
+                <DropdownMenuItem
+                  key={template.nodeId}
+                  onClick={() => {
+                    void onCreateTableFromTemplate?.(template);
+                  }}
+                >
+                  <span className="truncate" title={template.name}>
+                    {template.name}
+                  </span>
+                </DropdownMenuItem>
+              ))
+            ) : (
+              <DropdownMenuItem disabled>{singleTableTemplateText.empty}</DropdownMenuItem>
+            )}
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSeparator />
+      </>
+    );
+  };
 
   const AddTableMenuItems = () => {
     if (!canCreateTable) return null;
@@ -179,6 +254,7 @@ export const BaseNodeAddResourceButton = (props: BaseNodeAddResourceButtonProps)
       <DropdownMenu>
         <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
         <DropdownMenuContent className="w-64">
+          <SingleTableTemplateMenuItems />
           <AddTableMenuItems />
           <AddResourceMenuItems />
           <ImportTableMenuItems />
