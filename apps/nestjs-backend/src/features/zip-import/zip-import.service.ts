@@ -16,16 +16,27 @@ import { RecordOpenApiService } from '../record/open-api/record-open-api.service
 import { StatsService } from '../stats/stats.service';
 import { DEFAULT_VIEWS } from '../table/constant';
 import { TableOpenApiService } from '../table/open-api/table-open-api.service';
-import { deriveMonthFromName, estimateShotCount, resolveUniqueStage } from './autofill';
+import {
+  deriveCategory,
+  deriveDispatchDate,
+  deriveProjectFromName,
+  estimateShotCount,
+} from './autofill';
 import { scanDelivery } from './parser/delivery-scanner';
 import type { ShotFile, ShotFolder } from './parser/delivery-types';
 import {
   buildShotTableFields,
-  COUNT_PENDING_REVIEW_FIELD_NAME,
-  ESTIMATED_COUNT_FIELD_NAME,
-  MONTH_FIELD_NAME,
+  CATEGORY_FIELD_NAME,
+  DISPATCH_DATE_FIELD_NAME,
+  EPISODE_FIELD_NAME,
+  KEYFRAME_COUNT_FIELD_NAME,
+  PROCESS_FIELD_NAME,
+  PROJECT_FIELD_NAME,
+  SEQ_FIELD_NAME,
+  SHOT_NO_FIELD_NAME,
   SHOT_TABLE_NAME,
-  stageCountFieldName,
+  SOURCE_PATH_FIELD_NAME,
+  STATUS_FIELD_NAME,
 } from './shot-table-schema';
 
 export interface ZipImportSummary {
@@ -34,7 +45,7 @@ export interface ZipImportSummary {
   shotCount: number;
   recordCount: number;
   attachmentCount: number;
-  statsViewId?: string;
+  billingTableId?: string;
 }
 
 const RECORD_BATCH_SIZE = 50;
@@ -69,7 +80,10 @@ export class ZipImportService {
         );
       }
 
-      const month = deriveMonthFromName(path.basename(deliveryRootPath));
+      const rootName = path.basename(deliveryRootPath);
+      const project = deriveProjectFromName(rootName);
+      const dispatchDate = deriveDispatchDate(rootName);
+      const category = deriveCategory(rootName);
       const episodes = [...new Set(shots.map((shot) => shot.parsed.episode))];
       const table = await this.tableOpenApiService.createTable(baseId, {
         name: SHOT_TABLE_NAME,
@@ -81,11 +95,15 @@ export class ZipImportService {
       let attachmentCount = 0;
       const records: { fields: Record<string, unknown> }[] = [];
 
+      let seq = 0;
       for (const shot of shots) {
+        seq += 1;
         this.logger.log(`Uploading attachments for ${shot.parsed.cardNo}`);
         const attachments = await this.uploadShotAttachments(shot);
         attachmentCount += Object.values(attachments).reduce((sum, list) => sum + list.length, 0);
-        records.push({ fields: this.buildRecordFields(shot, attachments, month) });
+        records.push({
+          fields: this.buildRecordFields(shot, attachments, seq, project, dispatchDate, category),
+        });
       }
 
       let recordCount = 0;
@@ -99,10 +117,10 @@ export class ZipImportService {
         recordCount += result.records.length;
       }
 
-      let statsViewId: string | undefined;
+      let billingTableId: string | undefined;
       if (autoGenStats) {
-        const stats = await this.statsService.generateInternalOutput(table.id);
-        statsViewId = stats.viewId;
+        const billing = await this.statsService.generateBilling(baseId);
+        billingTableId = billing.billingTableId;
       }
 
       return {
@@ -111,7 +129,7 @@ export class ZipImportService {
         shotCount: shots.length,
         recordCount,
         attachmentCount,
-        statsViewId,
+        billingTableId,
       };
     } finally {
       await rm(tempDir, { force: true, recursive: true }).catch((e) => {
@@ -264,36 +282,32 @@ export class ZipImportService {
     } as Express.Multer.File);
   }
 
+  // 只填制品包机械能确定的列（序号 / 镜头号 / 项目 / 下发日期 / 分类 / 集数 / 工序 / 关键帧张数初值 /
+  // 附件 / 源包路径）。总表里靠人填的生产列（人员 / AI 指标 / 纳期 / 单价…）只建表头、留空。
   private buildRecordFields(
     shot: ShotFolder,
     attachments: Record<string, IAttachmentItem[]>,
-    month: string
+    seq: number,
+    project: string,
+    dispatchDate: string,
+    category: string
   ): Record<string, unknown> {
-    const estimatedCount = estimateShotCount(shot);
-    const fields: Record<string, unknown> = {
-      卡号: shot.parsed.cardNo,
-      集数: shot.parsed.episode,
-      工序: [...shot.parsed.processes],
-      作者: shot.parsed.author ?? '',
+    return {
+      [SEQ_FIELD_NAME]: seq,
+      [SHOT_NO_FIELD_NAME]: shot.parsed.rawName,
+      [PROJECT_FIELD_NAME]: project,
+      [DISPATCH_DATE_FIELD_NAME]: dispatchDate,
+      [CATEGORY_FIELD_NAME]: category,
+      [EPISODE_FIELD_NAME]: shot.parsed.episode,
+      [PROCESS_FIELD_NAME]: [...shot.parsed.processes],
+      [KEYFRAME_COUNT_FIELD_NAME]: estimateShotCount(shot),
       LO缩略: attachments.lo,
       BG: attachments.bg,
       预览视频: attachments.preview,
       工程文件: attachments.engine,
       其它: attachments.other,
-      状态: '待录入',
-      备注: '',
-      源包路径: shot.relativePath,
-      [MONTH_FIELD_NAME]: month,
-      [ESTIMATED_COUNT_FIELD_NAME]: estimatedCount,
-      [COUNT_PENDING_REVIEW_FIELD_NAME]: true,
+      [STATUS_FIELD_NAME]: '待录入',
+      [SOURCE_PATH_FIELD_NAME]: shot.relativePath,
     };
-
-    // 工序唯一命中时把估算张数回填到对应结算张数列，否则只留底在「自动估算张数」。
-    const stage = resolveUniqueStage(shot.parsed.processes);
-    if (stage) {
-      fields[stageCountFieldName(stage)] = estimatedCount;
-    }
-
-    return fields;
   }
 }

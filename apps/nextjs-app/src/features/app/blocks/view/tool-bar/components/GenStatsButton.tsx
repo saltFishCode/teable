@@ -6,24 +6,28 @@ import { Spin } from '@teable/ui-lib';
 import { toast } from '@teable/ui-lib/shadcn/ui/sonner';
 import { ToolBarButton } from '../ToolBarButton';
 
-interface IStatsSummary {
-  tableId: string;
-  viewId: string;
-  viewName: string;
-  createdFieldNames: string[];
-  viewCreated: boolean;
+interface IBillingSummary {
+  billingTableId: string;
+  billingTableName: string;
+  tableCreated: boolean;
+  rowCount: number;
+  sourceRecordCount: number;
 }
 
 export const GenStatsButton: React.FC = () => {
   const baseId = useBaseId();
 
-  const { mutate: genStats, isPending } = useMutation({
+  const { mutate: genBilling, isPending } = useMutation({
     mutationFn: async (baseId: string) => {
-      const { data } = await axios.post<IStatsSummary>(`/stats/${baseId}/internal-output`);
+      const { data } = await axios.post<IBillingSummary>(`/stats/${baseId}/billing`);
       return data;
     },
     onSuccess: (data) => {
-      toast.success(data.viewCreated ? `已生成「${data.viewName}」` : `已刷新「${data.viewName}」`);
+      toast.success(
+        data.tableCreated
+          ? `已生成「${data.billingTableName}」（${data.rowCount} 行）`
+          : `已刷新「${data.billingTableName}」（${data.rowCount} 行）`
+      );
     },
     onError: (error: { message?: string }) => {
       toast.error(`生成失败：${error?.message ?? '未知错误'}`);
@@ -32,10 +36,10 @@ export const GenStatsButton: React.FC = () => {
 
   return (
     <ToolBarButton
-      text="生成统计表"
+      text="生成请款表"
       textClassName="@2xl/toolbar:inline"
       disabled={isPending || !baseId}
-      onClick={() => baseId && genStats(baseId)}
+      onClick={() => baseId && genBilling(baseId)}
     >
       {isPending ? (
         <Spin className="size-4 shrink-0" />

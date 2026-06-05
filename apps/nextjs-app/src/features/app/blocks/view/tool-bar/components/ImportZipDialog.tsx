@@ -26,7 +26,7 @@ interface IZipImportSummary {
   shotCount: number;
   recordCount: number;
   attachmentCount: number;
-  statsViewId?: string;
+  billingTableId?: string;
 }
 
 export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenChange }) => {
@@ -52,7 +52,7 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
       return data;
     },
     onSuccess: (data) => {
-      const statsNote = data.statsViewId ? '，已生成统计表' : '';
+      const statsNote = data.billingTableId ? '，已生成请款表' : '';
       toast.success(
         `导入成功：${data.tableName}（${data.shotCount} 个镜头，${data.recordCount} 条记录，${data.attachmentCount} 个附件）${statsNote}`
       );
@@ -116,7 +116,7 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
               disabled={isPending}
             />
             <Label htmlFor="auto-gen-stats" className="text-sm font-normal">
-              导入后自动生成统计表
+              导入后自动生成请款表
             </Label>
           </div>
         </div>
