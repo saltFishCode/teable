@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Injectable, Logger } from '@nestjs/common';
-import type { IAttachmentItem } from '@teable/core';
+import type { IAttachmentItem, IFieldRo } from '@teable/core';
 import { FieldKeyType, HttpErrorCode } from '@teable/core';
 import jschardet from 'jschardet';
 import { lookup as lookupMimeType } from 'mime-types';
@@ -12,6 +12,7 @@ import { createExtractorFromData } from 'node-unrar-js';
 import * as unzipper from 'unzipper';
 import { CustomHttpException } from '../../custom.exception';
 import { AttachmentsService } from '../attachments/attachments.service';
+import { FieldOpenApiService } from '../field/open-api/field-open-api.service';
 import { RecordOpenApiService } from '../record/open-api/record-open-api.service';
 import { StatsService } from '../stats/stats.service';
 import { DEFAULT_VIEWS } from '../table/constant';
@@ -48,6 +49,41 @@ export interface ZipImportSummary {
   billingTableId?: string;
 }
 
+export interface ZipImportPreviewField {
+  name: string;
+  type: IFieldRo['type'];
+  isPrimary?: boolean;
+  options?: IFieldRo['options'];
+}
+
+export interface ZipImportPreview {
+  shotCount: number;
+  attachmentFileCount: number;
+  sourceFields: ZipImportPreviewField[];
+}
+
+export interface ZipImportFieldMapping {
+  sourceFieldName: string;
+  action: 'map' | 'insert' | 'discard';
+  targetFieldId?: string;
+  insertAfterFieldId?: string;
+  insertAfterOrderIndex?: number;
+}
+
+export interface ZipImportIntoTableRo {
+  viewId?: string;
+  mappings: ZipImportFieldMapping[];
+}
+
+interface IAnalyzedZipImport {
+  shots: ShotFolder[];
+  project: string;
+  dispatchDate: string;
+  category: string;
+  sourceFields: IFieldRo[];
+  attachmentFileCount: number;
+}
+
 const RECORD_BATCH_SIZE = 50;
 
 @Injectable()
@@ -56,55 +92,110 @@ export class ZipImportService {
 
   constructor(
     private readonly tableOpenApiService: TableOpenApiService,
+    private readonly fieldOpenApiService: FieldOpenApiService,
     private readonly recordOpenApiService: RecordOpenApiService,
     private readonly attachmentsService: AttachmentsService,
     private readonly statsService: StatsService
   ) {}
+
+  async previewImport(baseId: string, zipBuffer: Buffer): Promise<ZipImportPreview> {
+    void baseId;
+    return this.withAnalyzedArchive(zipBuffer, async (analyzed) => ({
+      shotCount: analyzed.shots.length,
+      attachmentFileCount: analyzed.attachmentFileCount,
+      sourceFields: analyzed.sourceFields.map((field) => ({
+        name: field.name,
+        type: field.type,
+        isPrimary: field.isPrimary,
+        options: field.options,
+      })),
+    }));
+  }
+
+  async importIntoTable(
+    baseId: string,
+    tableId: string,
+    zipBuffer: Buffer,
+    importRo: ZipImportIntoTableRo,
+    autoGenStats = true
+  ): Promise<ZipImportSummary> {
+    const targetTable = await this.tableOpenApiService.getTable(baseId, tableId);
+    return this.withAnalyzedArchive(zipBuffer, async (analyzed) => {
+      const existingFields = await this.fieldOpenApiService.getFields(tableId, { filterHidden: false });
+      const targetFieldIdBySourceName = await this.prepareTargetFields(
+        tableId,
+        importRo.viewId,
+        analyzed.sourceFields,
+        existingFields,
+        importRo.mappings
+      );
+      const { records: sourceRecords, attachmentCount } = await this.buildSourceRecords(
+        analyzed.shots,
+        analyzed.project,
+        analyzed.dispatchDate,
+        analyzed.category
+      );
+      const targetRecords = this.mapSourceRecordsToTargetRecords(
+        sourceRecords,
+        targetFieldIdBySourceName
+      );
+
+      let recordCount = 0;
+      for (let i = 0; i < targetRecords.length; i += RECORD_BATCH_SIZE) {
+        const batch = targetRecords.slice(i, i + RECORD_BATCH_SIZE);
+        if (batch.length === 0) {
+          continue;
+        }
+        const result = await this.recordOpenApiService.createRecords(tableId, {
+          fieldKeyType: FieldKeyType.Id,
+          typecast: true,
+          records: batch,
+        });
+        recordCount += result.records.length;
+      }
+
+      await this.recordOpenApiService.createRecords(tableId, {
+        fieldKeyType: FieldKeyType.Id,
+        typecast: true,
+        records: [{ fields: {} }],
+      });
+
+      let billingTableId: string | undefined;
+      if (autoGenStats) {
+        const billing = await this.statsService.generateBilling(baseId, tableId);
+        billingTableId = billing.billingTableId;
+      }
+
+      return {
+        tableId,
+        tableName: targetTable.name,
+        shotCount: analyzed.shots.length,
+        recordCount,
+        attachmentCount,
+        billingTableId,
+      };
+    });
+  }
 
   async importZip(
     baseId: string,
     zipBuffer: Buffer,
     autoGenStats = true
   ): Promise<ZipImportSummary> {
-    const tempDir = await mkdtemp(path.join(os.tmpdir(), 'zip-import-'));
-    const extractDir = path.join(tempDir, 'extracted');
-
-    try {
-      await this.extractArchive(zipBuffer, tempDir, extractDir);
-
-      const { shots, deliveryRootPath } = await scanDelivery(extractDir);
-      if (shots.length === 0) {
-        throw new CustomHttpException(
-          'No shot folders (e.g. GC_04_*) found in the zip.',
-          HttpErrorCode.VALIDATION_ERROR
-        );
-      }
-
-      const rootName = path.basename(deliveryRootPath);
-      const project = deriveProjectFromName(rootName);
-      const dispatchDate = deriveDispatchDate(rootName);
-      const category = deriveCategory(rootName);
-      const episodes = [...new Set(shots.map((shot) => shot.parsed.episode))];
+    return this.withAnalyzedArchive(zipBuffer, async (analyzed) => {
+      const { shots, project, dispatchDate, category, sourceFields } = analyzed;
       const table = await this.tableOpenApiService.createTable(baseId, {
         name: SHOT_TABLE_NAME,
-        fields: buildShotTableFields(episodes),
+        fields: sourceFields,
         views: DEFAULT_VIEWS,
         records: [],
       });
-
-      let attachmentCount = 0;
-      const records: { fields: Record<string, unknown> }[] = [];
-
-      let seq = 0;
-      for (const shot of shots) {
-        seq += 1;
-        this.logger.log(`Uploading attachments for ${shot.parsed.cardNo}`);
-        const attachments = await this.uploadShotAttachments(shot);
-        attachmentCount += Object.values(attachments).reduce((sum, list) => sum + list.length, 0);
-        records.push({
-          fields: this.buildRecordFields(shot, attachments, seq, project, dispatchDate, category),
-        });
-      }
+      const { records, attachmentCount } = await this.buildSourceRecords(
+        shots,
+        project,
+        dispatchDate,
+        category
+      );
 
       let recordCount = 0;
       for (let i = 0; i < records.length; i += RECORD_BATCH_SIZE) {
@@ -131,6 +222,41 @@ export class ZipImportService {
         attachmentCount,
         billingTableId,
       };
+    });
+  }
+
+  private async withAnalyzedArchive<T>(
+    zipBuffer: Buffer,
+    handler: (analysis: IAnalyzedZipImport) => Promise<T>
+  ): Promise<T> {
+    const tempDir = await mkdtemp(path.join(os.tmpdir(), 'zip-import-'));
+    const extractDir = path.join(tempDir, 'extracted');
+
+    try {
+      await this.extractArchive(zipBuffer, tempDir, extractDir);
+
+      const { shots, deliveryRootPath } = await scanDelivery(extractDir);
+      if (shots.length === 0) {
+        throw new CustomHttpException(
+          'No shot folders (e.g. GC_04_*) found in the zip.',
+          HttpErrorCode.VALIDATION_ERROR
+        );
+      }
+
+      const rootName = path.basename(deliveryRootPath);
+      const project = deriveProjectFromName(rootName);
+      const dispatchDate = deriveDispatchDate(rootName);
+      const category = deriveCategory(rootName);
+      const episodes = [...new Set(shots.map((shot) => shot.parsed.episode))];
+
+      return await handler({
+        shots,
+        project,
+        dispatchDate,
+        category,
+        sourceFields: buildShotTableFields(episodes),
+        attachmentFileCount: this.countAttachmentFiles(shots),
+      });
     } finally {
       await rm(tempDir, { force: true, recursive: true }).catch((e) => {
         this.logger.warn(`Failed to clean up temp dir ${tempDir}`, e);
@@ -265,6 +391,142 @@ export class ZipImportService {
       other: await uploadMany(shot.files.other),
       preview: await uploadMany(shot.files.preview),
     };
+  }
+
+  private countAttachmentFiles(shots: ShotFolder[]): number {
+    return shots.reduce(
+      (sum, shot) =>
+        sum +
+        shot.files.bg.length +
+        shot.files.engine.length +
+        shot.files.lo.length +
+        shot.files.other.length +
+        shot.files.preview.length,
+      0
+    );
+  }
+
+  private async buildSourceRecords(
+    shots: ShotFolder[],
+    project: string,
+    dispatchDate: string,
+    category: string
+  ): Promise<{ records: { fields: Record<string, unknown> }[]; attachmentCount: number }> {
+    let attachmentCount = 0;
+    const records: { fields: Record<string, unknown> }[] = [];
+
+    let seq = 0;
+    for (const shot of shots) {
+      seq += 1;
+      this.logger.log(`Uploading attachments for ${shot.parsed.cardNo}`);
+      const attachments = await this.uploadShotAttachments(shot);
+      attachmentCount += Object.values(attachments).reduce((sum, list) => sum + list.length, 0);
+      records.push({
+        fields: this.buildRecordFields(shot, attachments, seq, project, dispatchDate, category),
+      });
+    }
+
+    return { records, attachmentCount };
+  }
+
+  private async prepareTargetFields(
+    tableId: string,
+    viewId: string | undefined,
+    sourceFields: IFieldRo[],
+    existingFields: Array<{ id: string; name: string }>,
+    rawMappings: ZipImportFieldMapping[]
+  ): Promise<Map<string, string>> {
+    const sourceFieldByName = new Map(sourceFields.map((field) => [field.name, field]));
+    const existingFieldById = new Map(existingFields.map((field) => [field.id, field]));
+    const existingFieldNames = new Set(existingFields.map((field) => field.name));
+    const mappings = sourceFields.map((field) => {
+      const mapping = rawMappings.find((item) => item.sourceFieldName === field.name);
+      return mapping ?? { sourceFieldName: field.name, action: 'discard' as const };
+    });
+
+    const targetFieldIdBySourceName = new Map<string, string>();
+    const mappedTargetIds = new Set<string>();
+    for (const mapping of mappings) {
+      if (mapping.action !== 'map') {
+        continue;
+      }
+      if (!mapping.targetFieldId || !existingFieldById.has(mapping.targetFieldId)) {
+        throw new CustomHttpException(
+          `Invalid target field for source field "${mapping.sourceFieldName}".`,
+          HttpErrorCode.VALIDATION_ERROR
+        );
+      }
+      if (mappedTargetIds.has(mapping.targetFieldId)) {
+        throw new CustomHttpException(
+          `Field mapping target "${mapping.targetFieldId}" is duplicated.`,
+          HttpErrorCode.VALIDATION_ERROR
+        );
+      }
+      mappedTargetIds.add(mapping.targetFieldId);
+      targetFieldIdBySourceName.set(mapping.sourceFieldName, mapping.targetFieldId);
+    }
+
+    const insertMappings = mappings
+      .filter((mapping) => mapping.action === 'insert')
+      .sort((a, b) => {
+        const left = a.insertAfterOrderIndex ?? Number.MAX_SAFE_INTEGER;
+        const right = b.insertAfterOrderIndex ?? Number.MAX_SAFE_INTEGER;
+        if (left !== right) {
+          return left - right;
+        }
+        return sourceFields.findIndex((field) => field.name === a.sourceFieldName) -
+          sourceFields.findIndex((field) => field.name === b.sourceFieldName);
+      });
+
+    let insertedSoFar = 0;
+    for (const mapping of insertMappings) {
+      const sourceField = sourceFieldByName.get(mapping.sourceFieldName);
+      if (!sourceField) {
+        throw new CustomHttpException(
+          `Unknown source field "${mapping.sourceFieldName}".`,
+          HttpErrorCode.VALIDATION_ERROR
+        );
+      }
+      if (existingFieldNames.has(sourceField.name)) {
+        throw new CustomHttpException(
+          `Field "${sourceField.name}" already exists in current table, please use mapping instead of insert.`,
+          HttpErrorCode.VALIDATION_ERROR
+        );
+      }
+
+      const createdField = await this.fieldOpenApiService.createField(tableId, {
+        ...sourceField,
+        isPrimary: false,
+        viewId,
+        order:
+          viewId && mapping.insertAfterOrderIndex != null
+            ? {
+                viewId,
+                orderIndex: mapping.insertAfterOrderIndex + 1 + insertedSoFar,
+              }
+            : undefined,
+      });
+      insertedSoFar += 1;
+      existingFieldNames.add(createdField.name);
+      targetFieldIdBySourceName.set(mapping.sourceFieldName, createdField.id);
+    }
+
+    return targetFieldIdBySourceName;
+  }
+
+  private mapSourceRecordsToTargetRecords(
+    sourceRecords: { fields: Record<string, unknown> }[],
+    targetFieldIdBySourceName: Map<string, string>
+  ) {
+    return sourceRecords.map((record) => {
+      const fields: Record<string, unknown> = {};
+      for (const [sourceFieldName, targetFieldId] of targetFieldIdBySourceName.entries()) {
+        if (record.fields[sourceFieldName] !== undefined) {
+          fields[targetFieldId] = record.fields[sourceFieldName];
+        }
+      }
+      return { fields };
+    });
   }
 
   private async uploadFile(file: ShotFile): Promise<IAttachmentItem> {

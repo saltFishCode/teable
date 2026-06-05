@@ -96,7 +96,8 @@ const createSettlementStatusField = (name: string): IFieldRo => ({
 });
 
 export const buildProductionTemplateFields = (): IFieldRo[] => [
-  { name: '项目名', type: FieldType.SingleLineText, isPrimary: true } as IFieldRo,
+  { name: '序号', type: FieldType.SingleLineText, isPrimary: true } as IFieldRo,
+  createTextField('项目名'),
   createDateField('下发日期'),
   createTextField('分类'),
   createTextField('传票'),

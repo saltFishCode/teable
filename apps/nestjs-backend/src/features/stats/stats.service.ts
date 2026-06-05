@@ -63,9 +63,9 @@ export class StatsService {
 
   // 唯一入口（导入自动触发 / 工具栏按钮都调它）：按 baseId 找最近导入的制品镜头表，按镜头号聚合成
   // 独立「请款表」的记录。幂等：旧请款表清空重写。单价/合计由人填或公式算，这里只带能算的数。
-  async generateBilling(baseId: string): Promise<IBillingSummary> {
-    const shotTableId = await this.resolveShotTableId(baseId);
-    const records = await this.readAllRecords(shotTableId);
+  async generateBilling(baseId: string, shotTableId?: string): Promise<IBillingSummary> {
+    const resolvedShotTableId = shotTableId ?? (await this.resolveShotTableId(baseId));
+    const records = await this.readAllRecords(resolvedShotTableId);
     const rows = this.aggregateByShot(records);
 
     const { tableId: billingTableId, created } = await this.ensureBillingTable(baseId);
