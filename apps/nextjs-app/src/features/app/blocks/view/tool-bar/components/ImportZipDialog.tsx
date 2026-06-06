@@ -5,13 +5,11 @@ import { useBaseId, useFieldStaticGetter } from '@teable/sdk';
 import { useFields, useTableId, useViewId } from '@teable/sdk/hooks';
 import {
   Button,
-  Checkbox,
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  Label,
   Spin,
 } from '@teable/ui-lib';
 import {
@@ -37,7 +35,6 @@ interface IZipImportSummary {
   shotCount: number;
   recordCount: number;
   attachmentCount: number;
-  billingTableId?: string;
 }
 
 interface IZipImportPreviewField {
@@ -68,7 +65,6 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
   const currentFields = useFields({ withHidden: true, withDenied: true });
   const fieldStaticGetter = useFieldStaticGetter();
   const [file, setFile] = useState<File | null>(null);
-  const [autoGenStats, setAutoGenStats] = useState(true);
   const [preview, setPreview] = useState<IZipImportPreview | null>(null);
   const [mappings, setMappings] = useState<IFieldMappingState[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -127,20 +123,17 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
       baseId,
       tableId,
       file,
-      autoGenStats,
       mappings,
       viewId,
     }: {
       baseId: string;
       tableId: string;
       file: File;
-      autoGenStats: boolean;
       mappings: IFieldMappingState[];
       viewId?: string;
     }) => {
       const formData = new FormData();
       formData.append('file', file);
-      formData.append('autoGenStats', String(autoGenStats));
       formData.append(
         'mappingConfig',
         JSON.stringify({
@@ -155,9 +148,8 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
       return data;
     },
     onSuccess: (data) => {
-      const statsNote = data.billingTableId ? '，已生成请款表' : '';
       toast.success(
-        `导入成功：${data.tableName}（${data.shotCount} 个镜头，${data.recordCount} 条记录，${data.attachmentCount} 个附件）${statsNote}`
+        `导入成功：${data.tableName}（${data.shotCount} 个镜头，${data.recordCount} 条记录，${data.attachmentCount} 个附件）`
       );
       setFile(null);
       setPreview(null);
@@ -173,7 +165,7 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
     if (!baseId || !tableId || !file || !preview) {
       return;
     }
-    importZip({ baseId, tableId, file, autoGenStats, mappings, viewId });
+    importZip({ baseId, tableId, file, mappings, viewId });
   };
 
   const handleFileSelected = (nextFile: File | null) => {
@@ -329,17 +321,6 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
               共解析出 {preview.shotCount} 个镜头，{preview.attachmentFileCount} 个附件文件
             </div>
           )}
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id="auto-gen-stats"
-              checked={autoGenStats}
-              onCheckedChange={(checked) => setAutoGenStats(checked === true)}
-              disabled={isBusy}
-            />
-            <Label htmlFor="auto-gen-stats" className="text-sm font-normal">
-              导入后自动生成请款表
-            </Label>
-          </div>
           {preview && (
             <div className="max-h-[28rem] space-y-2 overflow-y-auto rounded-md border p-2">
               {preview.sourceFields.map((field) => {

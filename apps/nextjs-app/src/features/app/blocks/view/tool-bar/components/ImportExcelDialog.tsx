@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import { FieldType, generateAttachmentId } from '@teable/core';
+import { AlertCircle } from '@teable/icons';
 import { UploadType, analyzeFile, axios, importTypeMap, SUPPORTEDTYPE } from '@teable/openapi';
 import { AttachmentManager, useBaseId, useFieldStaticGetter } from '@teable/sdk';
 import { useFields, useTableId, useViewId } from '@teable/sdk/hooks';
@@ -375,27 +376,42 @@ export const ImportExcelDialog: React.FC<IImportExcelDialogProps> = ({ open, onO
           )}
           {analyzeResult && selectedSheetKey && (
             <>
-              <div className="space-y-2 rounded-md border p-3">
-                <div className="text-sm font-medium">表名</div>
-                <Select
-                  value={selectedSheetKey}
-                  onValueChange={(value) => {
-                    setSelectedSheetKey(value);
-                    ensureSheetMappings(analyzeResult.worksheets, value);
-                  }}
-                  disabled={isImporting}
-                >
-                  <SelectTrigger className="bg-background">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Object.entries(analyzeResult.worksheets).map(([sheetKey, worksheet]) => (
-                      <SelectItem key={sheetKey} value={sheetKey}>
-                        {worksheet.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              <div className="space-y-3 rounded-lg border-2 border-primary/30 bg-primary/5 p-4">
+                <div className="flex items-start gap-3">
+                  <div className="rounded-full bg-primary/10 p-2 text-primary">
+                    <AlertCircle className="size-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-foreground">确认导入的 Excel 表名</div>
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      当前文件共 {Object.keys(analyzeResult.worksheets).length} 个工作表。导入会使用你这里选中的表名，请先确认再继续做字段映射。
+                    </div>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <div className="text-xs font-medium uppercase tracking-wide text-primary">表名选择</div>
+                  <div className="rounded-md bg-background p-2">
+                    <Select
+                      value={selectedSheetKey}
+                      onValueChange={(value) => {
+                        setSelectedSheetKey(value);
+                        ensureSheetMappings(analyzeResult.worksheets, value);
+                      }}
+                      disabled={isImporting}
+                    >
+                      <SelectTrigger className="h-11 border-primary/30 bg-background text-sm font-medium shadow-sm">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(analyzeResult.worksheets).map(([sheetKey, worksheet]) => (
+                          <SelectItem key={sheetKey} value={sheetKey}>
+                            {worksheet.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
               </div>
               <div className="max-h-[28rem] space-y-2 overflow-y-auto rounded-md border p-2">
                 {currentMappings.map((mapping) => (
