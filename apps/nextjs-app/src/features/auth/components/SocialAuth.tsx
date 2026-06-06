@@ -22,12 +22,13 @@ export const providersAll = [
   },
   {
     id: 'oidc',
-    text: 'OIDC',
+    text: 'LinkTo',
     authUrl: '/api/auth/oidc',
   },
 ];
 
-export const SocialAuth = () => {
+export const SocialAuth = (props: { oidcAvailable?: boolean | null }) => {
+  const { oidcAvailable } = props;
   const { t } = useTranslation(authConfig.i18nNamespaces);
   const { socialAuthProviders, passwordLoginDisabled } = useEnv();
   const router = useRouter();
@@ -38,6 +39,11 @@ export const SocialAuth = () => {
     () => providersAll.filter((provider) => socialAuthProviders?.includes(provider.id)),
     [socialAuthProviders]
   );
+
+  const oidcHint =
+    oidcAvailable === false
+      ? 'LinkTo 当前不可用，请使用已配置的本地密码登录。注册或首次登录需工作时段通过LinkTo进行'
+      : '注册请使用 LinkTo，注册后可在账户设置中设置本地密码';
 
   const onClick = (authUrl: string) => {
     window.location.href = redirect
@@ -65,11 +71,29 @@ export const SocialAuth = () => {
       )}
       <div className="space-y-2">
         {providers.map(({ id, text, Icon, authUrl }) => (
-          <Button key={id} className="w-full" variant="outline" onClick={() => onClick(authUrl)}>
+          <Button
+            key={id}
+            className="w-full"
+            // variant="outline"
+            disabled={id === 'oidc' && oidcAvailable === false}
+            onClick={() => onClick(authUrl)}
+          >
             {Icon && <Icon className="size-4" />}
             {text}
           </Button>
         ))}
+        {providers.some((provider) => provider.id === 'oidc') && (
+          <div
+            className={
+              oidcAvailable === false
+                ? 'space-y-1 text-xs leading-5 text-destructive'
+                : 'space-y-1 text-xs leading-5 text-muted-foreground'
+            }
+          >
+            <p>{oidcHint}</p>
+            <p>可注册时段: 工作日 10:00 ~ 22:30</p>
+          </div>
+        )}
       </div>
     </>
   );

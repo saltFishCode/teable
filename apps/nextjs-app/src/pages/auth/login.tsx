@@ -17,7 +17,31 @@ import { getTranslationsProps } from '@/lib/i18n';
 import withEnv from '@/lib/withEnv';
 
 type Props = {
-  /** Add props here */
+  oidcAvailable?: boolean | null;
+};
+
+const probeOidcAvailability = async () => {
+  const issuer = process.env.BACKEND_OIDC_ISSUER?.trim().replace(/\/$/, '');
+  const providers = process.env.SOCIAL_AUTH_PROVIDERS?.split(',') ?? [];
+  if (!issuer || !providers.includes('oidc')) {
+    return null;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const response = await fetch(`${issuer}/.well-known/openid-configuration`, {
+      signal: controller.signal,
+      headers: {
+        accept: 'application/json',
+      },
+    });
+    return response.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 export default function LoginRoute(
@@ -30,7 +54,7 @@ export default function LoginRoute(
   return (
     <QueryClientProvider client={queryClient}>
       <HydrationBoundary state={props.dehydratedState}>
-        <LoginPage />
+        <LoginPage oidcAvailable={props.oidcAvailable} />
       </HydrationBoundary>
     </QueryClientProvider>
   );
@@ -51,6 +75,7 @@ export const getServerSideProps: GetServerSideProps<Props> = withEnv(
       props: {
         ...(await getTranslationsProps(context, i18nNamespaces)),
         dehydratedState: dehydrate(queryClient),
+        oidcAvailable: await probeOidcAvailability(),
       },
     };
   }, true)

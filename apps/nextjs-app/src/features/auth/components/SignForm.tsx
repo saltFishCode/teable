@@ -14,7 +14,7 @@ import { Button, Input, Label, cn } from '@teable/ui-lib/shadcn';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'next-i18next';
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ZodIssue } from 'zod';
 import { fromZodError } from 'zod-validation-error';
@@ -30,9 +30,21 @@ export interface ISignForm {
   className?: string;
   type?: 'signin' | 'signup';
   onSuccess?: () => void;
+  title?: string;
+  submitText?: string;
+  description?: ReactNode;
+  hideSwitchLink?: boolean;
 }
 export const SignForm: FC<ISignForm> = (props) => {
-  const { className, type = 'signin', onSuccess } = props;
+  const {
+    className,
+    type = 'signin',
+    onSuccess,
+    title,
+    submitText,
+    description,
+    hideSwitchLink,
+  } = props;
   const { t } = useTranslation(authConfig.i18nNamespaces);
   const [signupVerificationToken, setSignupVerificationToken] = useState<string>();
   const [signupVerificationCode, setSignupVerificationCode] = useState<string>();
@@ -298,8 +310,8 @@ export const SignForm: FC<ISignForm> = (props) => {
   }
 
   const buttonText = useMemo(
-    () => (type === 'signin' ? t('auth:button.signin') : t('auth:button.signup')),
-    [t, type]
+    () => submitText ?? (type === 'signin' ? t('auth:button.signin') : t('auth:button.signup')),
+    [submitText, t, type]
   );
 
   return (
@@ -314,8 +326,12 @@ export const SignForm: FC<ISignForm> = (props) => {
     >
       <div className="relative mb-4 text-muted-foreground">
         <h2 className="text-center text-xl">
-          {type === 'signin' ? t('auth:title.signin') : t('auth:title.signup')}
+          {title ?? (type === 'signin' ? t('auth:title.signin') : t('auth:title.signup'))}
         </h2>
+        {typeof description === 'string' && (
+          <p className="mt-3 text-sm leading-6 text-foreground/80">{description}</p>
+        )}
+        {description && typeof description !== 'string' && <div className="mt-4">{description}</div>}
       </div>
       <form className="relative" onSubmit={onSubmit} onChange={() => setError(undefined)}>
         <div className="grid gap-3">
@@ -449,7 +465,7 @@ export const SignForm: FC<ISignForm> = (props) => {
               {isLoading && <Spin />}
               {buttonText}
             </Button>
-            {(!disallowSignUp || hasInvitationRedirect) && (
+            {!hideSwitchLink && (!disallowSignUp || hasInvitationRedirect) && (
               <div className="flex justify-end py-2">
                 <Link
                   href={{

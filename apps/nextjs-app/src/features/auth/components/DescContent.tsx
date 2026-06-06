@@ -14,9 +14,10 @@ export const DescContent = () => {
       </div>
       <div className="overflow-hidden">
         <h2 className="absolute -translate-y-full text-wrap pr-10 text-6xl font-bold">
-          {t('auth:content.title')}
+          {/* {t('auth:content.title')} */}
+          制片系统
         </h2>
-        <p className="py-10">{t('auth:content.description')}</p>
+        {/* <p className="py-10">{t('auth:content.description')}</p> */}
       </div>
     </div>
   );
