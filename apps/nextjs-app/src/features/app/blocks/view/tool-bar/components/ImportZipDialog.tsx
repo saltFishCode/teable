@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import { axios } from '@teable/openapi';
-import { useBaseId } from '@teable/sdk';
+import { useBaseId, useFieldStaticGetter } from '@teable/sdk';
 import { useFields, useTableId, useViewId } from '@teable/sdk/hooks';
 import {
   Button,
@@ -13,8 +13,17 @@ import {
   Label,
   Spin,
 } from '@teable/ui-lib';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@teable/ui-lib/shadcn';
 import { toast } from '@teable/ui-lib/shadcn/ui/sonner';
 import { useMemo, useRef, useState } from 'react';
+import { useDropArea } from 'react-use';
+import { SearchableOptionSelect } from './SearchableOptionSelect';
 
 interface IImportZipDialogProps {
   open: boolean;
@@ -56,11 +65,23 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
   const tableId = useTableId();
   const viewId = useViewId();
   const currentFields = useFields({ withHidden: true, withDenied: true });
+  const fieldStaticGetter = useFieldStaticGetter();
   const [file, setFile] = useState<File | null>(null);
   const [autoGenStats, setAutoGenStats] = useState(true);
   const [preview, setPreview] = useState<IZipImportPreview | null>(null);
   const [mappings, setMappings] = useState<IFieldMappingState[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const isAcceptedArchiveFile = (nextFile: File) => {
+    const lowerName = nextFile.name.toLowerCase();
+    return (
+      lowerName.endsWith('.zip') ||
+      lowerName.endsWith('.rar') ||
+      nextFile.type === 'application/zip' ||
+      nextFile.type === 'application/x-rar-compressed' ||
+      nextFile.type === 'application/vnd.rar'
+    );
+  };
 
   const buildDefaultMappings = (sourceFields: IZipImportPreviewField[]): IFieldMappingState[] => {
     const lastField = currentFields[currentFields.length - 1];
@@ -154,6 +175,20 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
     importZip({ baseId, tableId, file, autoGenStats, mappings, viewId });
   };
 
+  const handleFileSelected = (nextFile: File | null) => {
+    setFile(nextFile);
+    setPreview(null);
+    setMappings([]);
+    if (!baseId || !nextFile) {
+      return;
+    }
+    if (!isAcceptedArchiveFile(nextFile)) {
+      toast.error('仅支持 .zip / .rar 文件');
+      return;
+    }
+    previewZip({ baseId, file: nextFile });
+  };
+
   const usedMappedFieldIds = useMemo(
     () =>
       new Set(
@@ -184,11 +219,38 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
       return true;
     });
 
+  const fieldOptions = useMemo(
+    () =>
+      currentFields.map((field) => {
+        const { Icon } = fieldStaticGetter(field.type, {
+          isLookup: false,
+          hasAiConfig: Boolean(field.aiConfig),
+        });
+        return {
+          value: field.id,
+          label: field.name,
+          icon: Icon,
+        };
+      }),
+    [currentFields, fieldStaticGetter]
+  );
+
+  const isBusy = isPending || isPreviewPending;
+
+  const [dropBound, dropState] = useDropArea({
+    onFiles: (files) => {
+      const nextFile = files[0];
+      if (nextFile) {
+        handleFileSelected(nextFile);
+      }
+    },
+  });
+
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (isPending) {
+        if (isBusy) {
           return;
         }
         if (!next) {
@@ -200,9 +262,9 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
       }}
     >
       <DialogContent
-        className="max-w-md"
-        onPointerDownOutside={(e) => isPending && e.preventDefault()}
-        onInteractOutside={(e) => isPending && e.preventDefault()}
+        className="max-w-3xl"
+        onPointerDownOutside={(e) => isBusy && e.preventDefault()}
+        onInteractOutside={(e) => isBusy && e.preventDefault()}
       >
         <DialogHeader>
           <DialogTitle>导入制品包(ZIP / RAR)</DialogTitle>
@@ -213,23 +275,43 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
             type="file"
             accept=".zip,.rar,application/zip,application/x-rar-compressed,application/vnd.rar"
             className="hidden"
-            onChange={(e) => {
-              const nextFile = e.target.files?.[0] ?? null;
-              setFile(nextFile);
-              setPreview(null);
-              setMappings([]);
-              if (baseId && nextFile) {
-                previewZip({ baseId, file: nextFile });
+            onChange={(e) => handleFileSelected(e.target.files?.[0] ?? null)}
+          />
+          <div
+            {...dropBound}
+            role="button"
+            tabIndex={0}
+            className="rounded-md border-2 border-dashed p-4 text-left transition hover:border-secondary focus:outline-none focus:ring-2 focus:ring-ring"
+            onClick={() => inputRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                inputRef.current?.click();
               }
             }}
-          />
-          <Button
-            variant="outline"
-            onClick={() => inputRef.current?.click()}
-            disabled={isPending || isPreviewPending}
           >
-            {file ? file.name : '选择 .zip / .rar 文件'}
-          </Button>
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-sm font-medium">
+                  {file ? file.name : '选择或拖放 .zip / .rar 文件'}
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {dropState.over ? '松开以上传并解析' : '支持点击选择，也支持将文件直接拖放到这里'}
+                </div>
+              </div>
+              <Button
+                variant="outline"
+                type="button"
+                disabled={isBusy}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  inputRef.current?.click();
+                }}
+              >
+                选择文件
+              </Button>
+            </div>
+          </div>
           {file && (
             <p className="text-xs text-muted-foreground">
               大小：{(file.size / 1024 / 1024).toFixed(1)} MB
@@ -251,14 +333,14 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
               id="auto-gen-stats"
               checked={autoGenStats}
               onCheckedChange={(checked) => setAutoGenStats(checked === true)}
-              disabled={isPending || isPreviewPending}
+              disabled={isBusy}
             />
             <Label htmlFor="auto-gen-stats" className="text-sm font-normal">
               导入后自动生成请款表
             </Label>
           </div>
           {preview && (
-            <div className="max-h-80 space-y-2 overflow-y-auto rounded-md border p-2">
+            <div className="max-h-[28rem] space-y-2 overflow-y-auto rounded-md border p-2">
               {preview.sourceFields.map((field) => {
                 const mapping = mappings.find((item) => item.sourceFieldName === field.name);
                 if (!mapping) {
@@ -273,16 +355,17 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
                       </span>
                     </div>
                     <div className="grid gap-2 md:grid-cols-[140px_minmax(0,1fr)]">
-                      <select
-                        className="h-9 rounded-md border bg-background px-2 text-sm"
+                      <Select
                         value={mapping.action}
                         disabled={isPending}
-                        onChange={(e) => {
-                          const nextAction = e.target.value as MappingAction;
+                        onValueChange={(value) => {
+                          const nextAction = value as MappingAction;
                           if (nextAction === 'map') {
                             updateMapping(field.name, {
                               action: nextAction,
                               targetFieldId: undefined,
+                              insertAfterFieldId: undefined,
+                              insertAfterOrderIndex: undefined,
                             });
                             return;
                           }
@@ -305,57 +388,61 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
                           });
                         }}
                       >
-                        <option value="map">映射</option>
-                        <option value="insert">插入</option>
-                        <option value="discard">遗弃</option>
-                      </select>
+                        <SelectTrigger className="bg-background">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="map">映射</SelectItem>
+                          <SelectItem value="insert">插入</SelectItem>
+                          <SelectItem value="discard">遗弃</SelectItem>
+                        </SelectContent>
+                      </Select>
                       {mapping.action === 'map' ? (
-                        <select
-                          className="h-9 rounded-md border bg-background px-2 text-sm"
+                        <SearchableOptionSelect
+                          options={fieldOptions.filter(
+                            (option) =>
+                              !usedMappedFieldIds.has(option.value) ||
+                              option.value === mapping.targetFieldId
+                          )}
                           value={mapping.targetFieldId ?? ''}
+                          placeholder="选择已有字段"
                           disabled={isPending}
-                          onChange={(e) =>
+                          onSelect={(value) =>
                             updateMapping(field.name, {
-                              targetFieldId: e.target.value || undefined,
+                              targetFieldId: value,
                             })
                           }
-                        >
-                          <option value="">选择已有字段</option>
-                          {currentFields
-                            .filter(
-                              (currentField) =>
-                                !usedMappedFieldIds.has(currentField.id) ||
-                                currentField.id === mapping.targetFieldId
-                            )
-                            .map((currentField) => (
-                              <option key={currentField.id} value={currentField.id}>
-                                {currentField.name}
-                              </option>
-                            ))}
-                        </select>
+                        />
                       ) : mapping.action === 'insert' ? (
-                        <select
-                          className="h-9 rounded-md border bg-background px-2 text-sm"
-                          value={mapping.insertAfterFieldId ?? ''}
+                        <SearchableOptionSelect
+                          options={fieldOptions.map((option, index) => ({
+                            ...option,
+                            label: `插入到 ${option.label} 之后`,
+                            value: `${option.value}::${index}`,
+                          }))}
+                          value={
+                            mapping.insertAfterFieldId != null &&
+                            mapping.insertAfterOrderIndex != null
+                              ? `${mapping.insertAfterFieldId}::${mapping.insertAfterOrderIndex}`
+                              : ''
+                          }
+                          placeholder="选择插入位置"
                           disabled={isPending}
-                          onChange={(e) => {
-                            const selectedIndex = currentFields.findIndex(
-                              (currentField) => currentField.id === e.target.value
-                            );
+                          onSelect={(value) => {
+                            if (!value) {
+                              updateMapping(field.name, {
+                                insertAfterFieldId: undefined,
+                                insertAfterOrderIndex: undefined,
+                              });
+                              return;
+                            }
+                            const [insertAfterFieldId, orderIndex] = value.split('::');
                             updateMapping(field.name, {
-                              insertAfterFieldId: e.target.value || undefined,
-                              insertAfterOrderIndex:
-                                selectedIndex >= 0 ? selectedIndex : undefined,
+                              insertAfterFieldId,
+                              insertAfterOrderIndex: Number(orderIndex),
                             });
                           }}
-                        >
-                          <option value="">选择插入位置</option>
-                          {currentFields.map((currentField) => (
-                            <option key={currentField.id} value={currentField.id}>
-                              插入到 {currentField.name} 之后
-                            </option>
-                          ))}
-                        </select>
+                        />
                       ) : (
                         <div className="flex h-9 items-center rounded-md border border-dashed px-2 text-xs text-muted-foreground">
                           本次导入忽略该字段
@@ -372,11 +459,11 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
           <Button
             variant="secondary"
             onClick={() => onOpenChange(false)}
-            disabled={isPending || isPreviewPending}
+            disabled={isBusy}
           >
             取消
           </Button>
-          <Button onClick={handleImport} disabled={!canImport || isPending || isPreviewPending}>
+          <Button onClick={handleImport} disabled={!canImport || isBusy}>
             {isPending && <Spin className="mr-1 size-4" />}
             导入
           </Button>

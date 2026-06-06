@@ -4,7 +4,7 @@ import { useIsReadOnlyPreview, useTablePermission } from '@teable/sdk/hooks';
 import { Button } from '@teable/ui-lib/shadcn/ui/button';
 import { useTranslation } from 'next-i18next';
 import { tableConfig } from '@/features/i18n/table.config';
-import { GenStatsButton, GridViewOperators, ImportZipButton } from './components';
+import { GenStatsButton, GridViewOperators, ImportExcelButton, ImportZipButton } from './components';
 import { useViewConfigurable } from './hook';
 import { Others } from './Others';
 
@@ -28,6 +28,7 @@ export const GridToolBar: React.FC = () => {
         <GridViewOperators disabled={!isViewConfigurable} />
         <div className="flex shrink-0 items-center">
           <ImportZipButton />
+          <ImportExcelButton />
           <GenStatsButton />
           <Others />
         </div>

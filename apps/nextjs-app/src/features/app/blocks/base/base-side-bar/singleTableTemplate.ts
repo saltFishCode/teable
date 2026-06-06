@@ -69,6 +69,12 @@ const createTextField = (name: string, extra?: Partial<IFieldRo>): IFieldRo => (
 const createNumberField = (name: string, extra?: Partial<IFieldRo>): IFieldRo => ({
   name,
   type: FieldType.Number,
+  options: {
+    formatting: {
+      type: 'decimal',
+      precision: 0,
+    },
+  },
   ...extra,
 });
 
@@ -96,7 +102,7 @@ const createSettlementStatusField = (name: string): IFieldRo => ({
 });
 
 export const buildProductionTemplateFields = (): IFieldRo[] => [
-  { name: '序号', type: FieldType.SingleLineText, isPrimary: true } as IFieldRo,
+  { name: '序号', type: FieldType.Number, isPrimary: true, options: { formatting: { type: 'decimal', precision: 0 } } } as IFieldRo,
   createTextField('项目名'),
   createDateField('下发日期'),
   createTextField('分类'),

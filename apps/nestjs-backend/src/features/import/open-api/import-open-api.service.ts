@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { IFieldRo } from '@teable/core';
 import {
+  FieldKeyType,
   FieldType,
   generateLogId,
   getRandomString,
@@ -15,6 +16,7 @@ import type {
   IInplaceImportOptionRo,
   ITableFullVo,
 } from '@teable/openapi';
+import { SUPPORTEDTYPE } from '@teable/openapi';
 import { chunk, difference } from 'lodash';
 import { ClsService } from 'nestjs-cls';
 import { CacheService } from '../../../cache/cache.service';
@@ -40,6 +42,42 @@ import { importerFactory } from './import.class';
 
 const maxFieldsLength = 500;
 const maxFieldsChunkSize = 30;
+
+type CurrentTableImportAction = 'map' | 'insert' | 'discard';
+
+export interface ICurrentTableImportColumnRo {
+  name: string;
+  type: FieldType;
+  sourceColumnIndex: number;
+}
+
+export interface ICurrentTableImportMappingRo {
+  sourceColumnName: string;
+  sourceColumnIndex: number;
+  sourceFieldType: FieldType;
+  action: CurrentTableImportAction;
+  targetFieldId?: string;
+  insertAfterFieldId?: string;
+  insertAfterOrderIndex?: number;
+}
+
+export interface ICurrentTableImportRo {
+  attachmentUrl: string;
+  fileType: SUPPORTEDTYPE;
+  sourceWorkSheetKey: string;
+  excludeFirstRow?: boolean;
+  viewId?: string;
+  tz?: string;
+  mappings: ICurrentTableImportMappingRo[];
+}
+
+export interface ICurrentTableImportSummary {
+  tableId: string;
+  tableName: string;
+  importedRowCount: number;
+  insertedFieldCount: number;
+  sourceWorkSheetKey: string;
+}
 
 /**
  * System-wide cap on **waiting** (queued but not yet processing) import jobs.
@@ -375,6 +413,79 @@ export class ImportOpenApiService {
       });
   }
 
+  async importIntoCurrentTable(
+    baseId: string,
+    tableId: string,
+    importRo: ICurrentTableImportRo
+  ): Promise<ICurrentTableImportSummary> {
+    const { attachmentUrl, fileType, sourceWorkSheetKey, excludeFirstRow = true, mappings, viewId } =
+      importRo;
+
+    if (fileType !== SUPPORTEDTYPE.EXCEL) {
+      throw new CustomHttpException('Only Excel current-table import is supported.', HttpErrorCode.VALIDATION_ERROR);
+    }
+
+    const tableRaw = await this.prismaService.tableMeta.findUnique({
+      where: { id: tableId, deletedTime: null },
+      select: { name: true },
+    });
+
+    if (!tableRaw) {
+      throw new CustomHttpException('Table not found', HttpErrorCode.NOT_FOUND, {
+        localization: {
+          i18nKey: 'httpErrors.table.notFound',
+        },
+      });
+    }
+
+    const importer = importerFactory(fileType, {
+      url: attachmentUrl,
+      type: fileType,
+    });
+    const parseResult = await importer.parse();
+    const rows = parseResult[sourceWorkSheetKey];
+
+    if (!rows) {
+      throw new CustomHttpException(
+        `Worksheet "${sourceWorkSheetKey}" not found.`,
+        HttpErrorCode.VALIDATION_ERROR
+      );
+    }
+
+    const existingFields = await this.fieldOpenApiService.getFields(tableId, { filterHidden: false });
+    const { targetFieldIdBySourceIndex, insertedFieldCount } = await this.prepareCurrentTableImportFields(
+      tableId,
+      viewId,
+      importRo.tz,
+      mappings,
+      existingFields
+    );
+
+    const dataRows = excludeFirstRow ? rows.slice(1) : rows;
+    const records = dataRows
+      .map((row) => this.mapCurrentTableImportRow(row, targetFieldIdBySourceIndex))
+      .filter((record) => Object.keys(record.fields).length > 0);
+
+    for (const batch of chunk(records, maxFieldsChunkSize)) {
+      if (!batch.length) {
+        continue;
+      }
+      await this.recordOpenApiService.createRecords(tableId, {
+        fieldKeyType: FieldKeyType.Id,
+        typecast: true,
+        records: batch,
+      });
+    }
+
+    return {
+      tableId,
+      tableName: tableRaw.name,
+      importedRowCount: records.length,
+      insertedFieldCount,
+      sourceWorkSheetKey,
+    };
+  }
+
   async getImportStatus(tableId: string): Promise<IImportStatusVo> {
     const queue = this.importTableCsvChunkQueueProcessor.queue;
     const latestJobId = await this.cacheService.get(getImportLatestJobKey(tableId));
@@ -457,5 +568,109 @@ export class ImportOpenApiService {
     const p = progress as { successCount?: number; failedCount?: number };
     result.successCount = p.successCount;
     result.failedCount = p.failedCount;
+  }
+
+  private buildCurrentTableImportFieldRo(
+    mapping: ICurrentTableImportMappingRo,
+    tz?: string
+  ): IFieldRo {
+    if (mapping.sourceFieldType === FieldType.Date) {
+      return {
+        name: mapping.sourceColumnName,
+        type: FieldType.Date,
+        options: {
+          formatting: {
+            timeZone: tz ?? 'UTC',
+            date: 'YYYY-MM-DD',
+            time: TimeFormatting.None,
+          },
+        },
+      };
+    }
+
+    return {
+      name: mapping.sourceColumnName,
+      type: mapping.sourceFieldType,
+    };
+  }
+
+  private async prepareCurrentTableImportFields(
+    tableId: string,
+    viewId: string | undefined,
+    tz: string | undefined,
+    mappings: ICurrentTableImportMappingRo[],
+    existingFields: Awaited<ReturnType<FieldOpenApiService['getFields']>>
+  ): Promise<{ targetFieldIdBySourceIndex: Map<number, string>; insertedFieldCount: number }> {
+    const existingFieldById = new Map(existingFields.map((field) => [field.id, field]));
+    const existingFieldNames = new Set(existingFields.map((field) => field.name));
+    const targetFieldIdBySourceIndex = new Map<number, string>();
+    const mappedTargetIds = new Set<string>();
+    let insertedFieldCount = 0;
+
+    for (const mapping of mappings) {
+      if (mapping.action !== 'map') {
+        continue;
+      }
+      if (!mapping.targetFieldId || !existingFieldById.has(mapping.targetFieldId)) {
+        throw new CustomHttpException(
+          `Invalid target field for source column "${mapping.sourceColumnName}".`,
+          HttpErrorCode.VALIDATION_ERROR
+        );
+      }
+      if (mappedTargetIds.has(mapping.targetFieldId)) {
+        throw new CustomHttpException(
+          `Field mapping target "${mapping.targetFieldId}" is duplicated.`,
+          HttpErrorCode.VALIDATION_ERROR
+        );
+      }
+      mappedTargetIds.add(mapping.targetFieldId);
+      targetFieldIdBySourceIndex.set(mapping.sourceColumnIndex, mapping.targetFieldId);
+    }
+
+    const insertMappings = mappings
+      .filter((mapping) => mapping.action === 'insert')
+      .sort((a, b) => (a.insertAfterOrderIndex ?? Number.MAX_SAFE_INTEGER) - (b.insertAfterOrderIndex ?? Number.MAX_SAFE_INTEGER));
+
+    for (const mapping of insertMappings) {
+      if (existingFieldNames.has(mapping.sourceColumnName)) {
+        throw new CustomHttpException(
+          `Field "${mapping.sourceColumnName}" already exists in current table, please use mapping instead of insert.`,
+          HttpErrorCode.VALIDATION_ERROR
+        );
+      }
+      const createdField = await this.fieldOpenApiService.createField(
+        tableId,
+        {
+          ...this.buildCurrentTableImportFieldRo(mapping, tz),
+          viewId,
+          order:
+            viewId && mapping.insertAfterOrderIndex != null
+              ? {
+                  viewId,
+                  orderIndex: mapping.insertAfterOrderIndex + 1 + insertedFieldCount,
+                }
+              : undefined,
+        }
+      );
+      insertedFieldCount += 1;
+      existingFieldNames.add(createdField.name);
+      targetFieldIdBySourceIndex.set(mapping.sourceColumnIndex, createdField.id);
+    }
+
+    return { targetFieldIdBySourceIndex, insertedFieldCount };
+  }
+
+  private mapCurrentTableImportRow(
+    row: unknown[],
+    targetFieldIdBySourceIndex: Map<number, string>
+  ): { fields: Record<string, unknown> } {
+    const fields: Record<string, unknown> = {};
+    for (const [sourceColumnIndex, targetFieldId] of targetFieldIdBySourceIndex.entries()) {
+      const value = row[sourceColumnIndex];
+      if (value !== undefined && value !== null && value !== '') {
+        fields[targetFieldId] = value;
+      }
+    }
+    return { fields };
   }
 }

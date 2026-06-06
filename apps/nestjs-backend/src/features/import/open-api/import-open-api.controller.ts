@@ -12,13 +12,16 @@ import {
 import {
   analyzeRoSchema,
   IAnalyzeRo,
+  SUPPORTEDTYPE,
   IImportOptionRo,
   importOptionRoSchema,
   IInplaceImportOptionRo,
   inplaceImportOptionRoSchema,
 } from '@teable/openapi';
+import { FieldType } from '@teable/core';
 import type { ITableFullVo, IAnalyzeVo, IImportStatusVo } from '@teable/openapi';
 import { ClsService } from 'nestjs-cls';
+import { z } from 'zod';
 import type { IClsStore } from '../../../types/cls';
 import { ZodValidationPipe } from '../../../zod.validation.pipe';
 import { Permissions } from '../../auth/decorators/permissions.decorator';
@@ -28,7 +31,28 @@ import { UseV2Feature } from '../../canary/decorators/use-v2-feature.decorator';
 import { V2FeatureGuard } from '../../canary/guards/v2-feature.guard';
 import { V2IndicatorInterceptor } from '../../canary/interceptors/v2-indicator.interceptor';
 import { ImportOpenApiV2Service } from './import-open-api-v2.service';
+import type { ICurrentTableImportRo, ICurrentTableImportSummary } from './import-open-api.service';
 import { ImportOpenApiService } from './import-open-api.service';
+
+const currentTableImportRoSchema = z.object({
+  attachmentUrl: z.string(),
+  fileType: z.literal(SUPPORTEDTYPE.EXCEL),
+  sourceWorkSheetKey: z.string(),
+  excludeFirstRow: z.boolean().optional(),
+  viewId: z.string().optional(),
+  tz: z.string().optional(),
+  mappings: z.array(
+    z.object({
+      sourceColumnName: z.string(),
+      sourceColumnIndex: z.number(),
+      sourceFieldType: z.enum(FieldType),
+      action: z.enum(['map', 'insert', 'discard']),
+      targetFieldId: z.string().optional(),
+      insertAfterFieldId: z.string().optional(),
+      insertAfterOrderIndex: z.number().optional(),
+    })
+  ),
+});
 
 @Controller('api/import')
 @UseGuards(PermissionGuard, V2FeatureGuard)
@@ -80,5 +104,17 @@ export class ImportController {
     }
 
     return await this.importOpenService.inplaceImportTable(baseId, tableId, inplaceImportRo);
+  }
+
+  @Post(':baseId/:tableId/current-table')
+  @Permissions('table|import')
+  @TokenAccess()
+  async importIntoCurrentTable(
+    @Param('baseId') baseId: string,
+    @Param('tableId') tableId: string,
+    @Body(new ZodValidationPipe(currentTableImportRoSchema))
+    importRo: ICurrentTableImportRo
+  ): Promise<ICurrentTableImportSummary> {
+    return await this.importOpenService.importIntoCurrentTable(baseId, tableId, importRo);
   }
 }
