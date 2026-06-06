@@ -24,6 +24,7 @@ const validateMonthlyOutputSourcesRoSchema = z.object({
 const generateInternalMonthlyOutputRoSchema = z.object({
   sourceSpaceId: z.string(),
   sourceTables: z.array(monthlyOutputSourceTableSchema).min(1),
+  targetTableName: z.string().trim().min(1),
 });
 
 type IValidateMonthlyOutputSourcesRo = z.infer<typeof validateMonthlyOutputSourcesRoSchema>;

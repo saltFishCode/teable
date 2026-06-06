@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import { Database, Table2 } from '@teable/icons';
-import { axios, getBaseList, getTableList } from '@teable/openapi';
+import { axios, getBaseList, getSpaceList, getTableList } from '@teable/openapi';
 import { ReactQueryKeys } from '@teable/sdk/config';
 import { useBase } from '@teable/sdk';
 import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@teable/ui-lib';
@@ -9,8 +9,14 @@ import {
   AlertDescription,
   Badge,
   Checkbox,
+  Input,
   Label,
   ScrollArea,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from '@teable/ui-lib/shadcn';
 import { toast } from '@teable/ui-lib/shadcn/ui/sonner';
 import { useEffect, useMemo, useState } from 'react';
@@ -55,6 +61,16 @@ interface IInternalMonthlyOutputSummary {
   sourceRecordCount: number;
 }
 
+interface ISpaceItem {
+  id: string;
+  name: string;
+}
+
+interface IBaseItem {
+  id: string;
+  name: string;
+}
+
 export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputStatsDialogProps> = ({
   open,
   onOpenChange,
@@ -63,9 +79,15 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
   const router = useRouter();
   const queryClient = useQueryClient();
   const [sourceSpaceId, setSourceSpaceId] = useState<string>('');
+  const [targetSpaceId, setTargetSpaceId] = useState<string>('');
+  const [targetBaseId, setTargetBaseId] = useState<string>('');
+  const [targetTableName, setTargetTableName] = useState('内部月产量统计');
+  const [availableSpaces, setAvailableSpaces] = useState<ISpaceItem[]>([]);
+  const [targetBases, setTargetBases] = useState<IBaseItem[]>([]);
   const [sourceBases, setSourceBases] = useState<ISourceBaseItem[]>([]);
   const [selectedTableKeys, setSelectedTableKeys] = useState<string[]>([]);
   const [isLoadingSources, setIsLoadingSources] = useState(false);
+  const [isLoadingTargetBases, setIsLoadingTargetBases] = useState(false);
 
   const loadSourceTables = async (nextSourceSpaceId: string) => {
     if (!base.id || !nextSourceSpaceId) {
@@ -133,12 +155,45 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
     }
   };
 
+  const loadTargetBases = async (spaceId: string) => {
+    if (!spaceId) {
+      setTargetBases([]);
+      setTargetBaseId('');
+      return;
+    }
+
+    setIsLoadingTargetBases(true);
+    try {
+      const { data } = await getBaseList({ spaceId });
+      setTargetBases(data.map((item) => ({ id: item.id, name: item.name })));
+      setTargetBaseId((prev) => {
+        if (prev && data.some((item) => item.id === prev)) {
+          return prev;
+        }
+        return data[0]?.id ?? '';
+      });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : '未知错误';
+      toast.error(`加载目标数据库失败：${message}`);
+      setTargetBases([]);
+      setTargetBaseId('');
+    } finally {
+      setIsLoadingTargetBases(false);
+    }
+  };
+
   useEffect(() => {
     if (!open) {
       return;
     }
 
     setSourceSpaceId(base.spaceId);
+    setTargetSpaceId(base.spaceId);
+    setTargetBaseId(base.id);
+    setTargetTableName('内部月产量统计');
+    void getSpaceList()
+      .then((res) => setAvailableSpaces(res.data))
+      .catch(() => setAvailableSpaces([]));
   }, [base.spaceId, open]);
 
   useEffect(() => {
@@ -148,6 +203,14 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
 
     void loadSourceTables(sourceSpaceId);
   }, [open, sourceSpaceId]);
+
+  useEffect(() => {
+    if (!open || !targetSpaceId) {
+      return;
+    }
+
+    void loadTargetBases(targetSpaceId);
+  }, [open, targetSpaceId]);
 
   const selectedSourceTables = useMemo(() => {
     const selected = new Set(selectedTableKeys);
@@ -179,29 +242,36 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
       if (!sourceSpaceId) {
         throw new Error('请选择来源空间');
       }
+      if (!targetBaseId) {
+        throw new Error('请选择目标数据库');
+      }
       if (!selectedSourceTables.length) {
         throw new Error('请至少选择一张符合模板的来源表');
       }
+      if (!targetTableName.trim()) {
+        throw new Error('请输入新建表名称');
+      }
 
       const { data } = await axios.post<IInternalMonthlyOutputSummary>(
-        `/stats/${base.id}/internal-monthly-output`,
+        `/stats/${targetBaseId}/internal-monthly-output`,
         {
           sourceSpaceId,
           sourceTables: selectedSourceTables,
+          targetTableName: targetTableName.trim(),
         }
       );
       return data;
     },
     onSuccess: async (data) => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ReactQueryKeys.base(base.id) }),
-        queryClient.invalidateQueries({ queryKey: ReactQueryKeys.baseNodeTree(base.id) }),
+        queryClient.invalidateQueries({ queryKey: ReactQueryKeys.base(targetBaseId) }),
+        queryClient.invalidateQueries({ queryKey: ReactQueryKeys.baseNodeTree(targetBaseId) }),
       ]);
       toast.success(
         `统计生成完成：写入 ${data.targetTableName}，共 ${data.generatedRowCount} 行，来自 ${data.selectedTableCount} 张表 / ${data.sourceRecordCount} 条源记录`
       );
       onOpenChange(false);
-      await router.push(`/base/${base.id}/table/${data.targetTableId}`);
+      await router.push(`/base/${targetBaseId}/table/${data.targetTableId}`);
     },
     onError: (error: unknown) => {
       const message = error instanceof Error ? error.message : '未知错误';
@@ -249,27 +319,56 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
         <div className="space-y-4">
           <Alert>
             <AlertDescription className="space-y-2 text-sm leading-6">
-              <p>将选中的制片模板表按“月份 / 项目 / 数据库 / 表格 / 人员 / 工序”汇总，并自动在当前数据库中新建统计表。</p>
+              <p>将选中的制片模板表按“项目 / 数据库 / 表格 / 人员 / 工序”汇总，并自动在目标数据库中新建统计表。</p>
               <p>只有符合默认制片模板签名的来源表才允许勾选生成，生成成功后会自动跳转到新表。</p>
             </AlertDescription>
           </Alert>
 
           <div className="grid gap-3 rounded-lg border p-4">
             <div className="text-sm font-medium">目标位置</div>
-            <div className="grid gap-3 md:grid-cols-2">
-              <div className="rounded-md bg-muted/50 p-3">
-                <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
-                  <Database className="size-4" />
-                  当前数据库
-                </div>
-                <div className="truncate text-sm">{base.name}</div>
+            <div className="grid gap-4 md:grid-cols-3">
+              <div className="grid gap-2">
+                <Label>目标空间</Label>
+                <Select value={targetSpaceId} onValueChange={setTargetSpaceId}>
+                  <SelectTrigger className="bg-background">
+                    <SelectValue placeholder="请选择目标空间" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableSpaces.map((space) => (
+                      <SelectItem key={space.id} value={space.id}>
+                        {space.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-              <div className="rounded-md bg-muted/50 p-3">
-                <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
-                  <Table2 className="size-4" />
-                  新建表名称
+              <div className="grid gap-2">
+                <Label>目标数据库</Label>
+                <Select value={targetBaseId} onValueChange={setTargetBaseId} disabled={isLoadingTargetBases}>
+                  <SelectTrigger className="bg-background">
+                    <SelectValue placeholder={isLoadingTargetBases ? '加载中...' : '请选择目标数据库'} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {targetBases.map((targetBase) => (
+                      <SelectItem key={targetBase.id} value={targetBase.id}>
+                        {targetBase.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="internal-monthly-output-target-table-name">新建表名称</Label>
+                <div className="relative">
+                  <Table2 className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id="internal-monthly-output-target-table-name"
+                    className="pl-9"
+                    value={targetTableName}
+                    onChange={(e) => setTargetTableName(e.target.value)}
+                    placeholder="请输入新建表名称"
+                  />
                 </div>
-                <div className="truncate text-sm">内部月产量统计</div>
               </div>
             </div>
           </div>
@@ -388,10 +487,17 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
             关闭
           </Button>
           <Button
-            disabled={isLoadingSources || isGenerating || selectedSourceTables.length === 0}
+            disabled={
+              isLoadingSources ||
+              isLoadingTargetBases ||
+              isGenerating ||
+              selectedSourceTables.length === 0 ||
+              !targetBaseId ||
+              !targetTableName.trim()
+            }
             onClick={() => generateStats()}
           >
-            {isGenerating ? '生成中...' : '生成到当前表'}
+            {isGenerating ? '生成中...' : '生成统计表'}
           </Button>
         </DialogFooter>
       </DialogContent>

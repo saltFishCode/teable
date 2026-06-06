@@ -8,6 +8,7 @@ import { RecordService } from '../record/record.service';
 import { SpaceService } from '../space/space.service';
 import { DEFAULT_VIEWS } from '../table/constant';
 import { TableOpenApiService } from '../table/open-api/table-open-api.service';
+import { ViewOpenApiService } from '../view/open-api/view-open-api.service';
 import {
   AI_COLOR_COUNT_FIELD_NAME,
   ANIM_COUNT_FIELD_NAME,
@@ -87,7 +88,6 @@ interface IResolvedMonthlyOutputSource {
 }
 
 interface IInternalMonthlyOutputRow {
-  month: string;
   projectName: string;
   sourceSpaceName: string;
   sourceBaseName: string;
@@ -102,7 +102,6 @@ const READ_PAGE_SIZE = 200;
 const DELETE_BATCH_SIZE = 200;
 const CREATE_BATCH_SIZE = 50;
 const MONTHLY_OUTPUT_PRIMARY_FIELD_NAME = '统计项';
-const MONTHLY_OUTPUT_MONTH_FIELD_NAME = '月份';
 const MONTHLY_OUTPUT_PROJECT_FIELD_NAME = '项目名';
 const MONTHLY_OUTPUT_SOURCE_SPACE_FIELD_NAME = '来源空间';
 const MONTHLY_OUTPUT_SOURCE_BASE_FIELD_NAME = '来源数据库';
@@ -121,10 +120,6 @@ const MONTHLY_OUTPUT_STAGE_DEFINITIONS: IMonthlyOutputStageDefinition[] = [
   { stageName: '上色', personFieldName: '上色人员', pieceworkFieldName: '上色个人计件' },
 ];
 const MONTHLY_OUTPUT_TABLE_FIELDS: IFieldRo[] = [
-  {
-    name: MONTHLY_OUTPUT_MONTH_FIELD_NAME,
-    type: FieldType.SingleLineText,
-  },
   {
     name: MONTHLY_OUTPUT_PROJECT_FIELD_NAME,
     type: FieldType.SingleLineText,
@@ -170,7 +165,6 @@ const MONTHLY_OUTPUT_TABLE_FIELDS: IFieldRo[] = [
     },
   },
 ];
-const INTERNAL_MONTHLY_OUTPUT_TABLE_NAME = '内部月产量统计';
 
 @Injectable()
 export class StatsService {
@@ -181,7 +175,8 @@ export class StatsService {
     private readonly fieldOpenApiService: FieldOpenApiService,
     private readonly recordService: RecordService,
     private readonly recordOpenApiService: RecordOpenApiService,
-    private readonly spaceService: SpaceService
+    private readonly spaceService: SpaceService,
+    private readonly viewOpenApiService: ViewOpenApiService
   ) {}
 
   // 唯一入口（导入自动触发 / 工具栏按钮都调它）：按 baseId 找最近导入的制品镜头表，按镜头号聚合成
@@ -225,6 +220,7 @@ export class StatsService {
     input: {
       sourceSpaceId: string;
       sourceTables: IMonthlyOutputSourceTableRo[];
+      targetTableName: string;
     }
   ): Promise<IInternalMonthlyOutputSummary> {
     const resolvedSources = await this.resolveInternalMonthlyOutputSources(
@@ -247,11 +243,12 @@ export class StatsService {
     );
 
     const targetTable = await this.tableOpenApiService.createTable(baseId, {
-      name: INTERNAL_MONTHLY_OUTPUT_TABLE_NAME,
+      name: input.targetTableName,
       fields: this.buildInternalMonthlyOutputTableFields(),
       views: DEFAULT_VIEWS,
       records: [],
     });
+    await this.applyInternalMonthlyOutputDefaultGrouping(targetTable.id, targetTable.defaultViewId, targetTable.fields);
     await this.replaceInternalMonthlyOutputRecords(targetTable.id, rows);
 
     this.logger.log(
@@ -310,29 +307,6 @@ export class StatsService {
 
   private toText(value: unknown): string {
     return String(value ?? '').trim();
-  }
-
-  private toMonthText(value: unknown): string {
-    if (value instanceof Date && !Number.isNaN(value.getTime())) {
-      const year = value.getFullYear();
-      const month = String(value.getMonth() + 1).padStart(2, '0');
-      return `${year}-${month}`;
-    }
-
-    const text = this.toText(value);
-    if (!text) {
-      return '未归档';
-    }
-
-    const normalized = text.replace(/\./g, '-').replace(/\//g, '-').replace(/\s+/g, ' ');
-    const parsed = new Date(normalized);
-    if (Number.isNaN(parsed.getTime())) {
-      return text;
-    }
-
-    const year = parsed.getFullYear();
-    const month = String(parsed.getMonth() + 1).padStart(2, '0');
-    return `${year}-${month}`;
   }
 
   // 按镜头号聚合成一行一镜头。shot 级属性（项目/下发日期/集数/卡数/备注）取首个非空；
@@ -492,7 +466,6 @@ export class StatsService {
 
       for (const record of records) {
         const fields = record.fields;
-        const month = this.toMonthText(fields['下发日期']);
         const projectName = this.toText(fields['项目名']) || '未命名项目';
 
         for (const stage of source.matchedStages) {
@@ -502,7 +475,6 @@ export class StatsService {
           }
 
           const key = [
-            month,
             projectName,
             source.baseName,
             source.tableName,
@@ -512,7 +484,6 @@ export class StatsService {
           let row = rowMap.get(key);
           if (!row) {
             row = {
-              month,
               projectName,
               sourceSpaceName,
               sourceBaseName: source.baseName,
@@ -533,7 +504,6 @@ export class StatsService {
 
     const rows = [...rowMap.values()].sort((a, b) => {
       return (
-        a.month.localeCompare(b.month, 'zh-CN') ||
         a.projectName.localeCompare(b.projectName, 'zh-CN') ||
         a.sourceBaseName.localeCompare(b.sourceBaseName, 'zh-CN') ||
         a.sourceTableName.localeCompare(b.sourceTableName, 'zh-CN') ||
@@ -601,6 +571,28 @@ export class StatsService {
     ];
   }
 
+  private async applyInternalMonthlyOutputDefaultGrouping(
+    tableId: string,
+    defaultViewId: string | undefined,
+    fields: { id: string; name: string }[]
+  ): Promise<void> {
+    if (!defaultViewId) {
+      return;
+    }
+
+    const fieldIdByName = new Map(fields.map((field) => [field.name, field.id]));
+    const personFieldId = fieldIdByName.get(MONTHLY_OUTPUT_PERSON_FIELD_NAME);
+    const stageFieldId = fieldIdByName.get(MONTHLY_OUTPUT_STAGE_FIELD_NAME);
+    if (!personFieldId || !stageFieldId) {
+      return;
+    }
+
+    await this.viewOpenApiService.setViewProperty(tableId, defaultViewId, 'group', [
+      { fieldId: personFieldId, order: 'asc' },
+      { fieldId: stageFieldId, order: 'asc' },
+    ]);
+  }
+
   // 幂等刷新：清空旧记录 → 写入聚合记录（请款表是快照）。合计金额是公式列，不写。
   private async replaceBillingRecords(billingTableId: string, rows: IBillingRow[]): Promise<void> {
     const stale = await this.readAllRecords(billingTableId);
@@ -663,8 +655,7 @@ export class StatsService {
     seq: number
   ): Record<string, unknown> {
     return {
-      [MONTHLY_OUTPUT_PRIMARY_FIELD_NAME]: `${seq}. ${row.month} / ${row.personName} / ${row.stageName}`,
-      [MONTHLY_OUTPUT_MONTH_FIELD_NAME]: row.month,
+      [MONTHLY_OUTPUT_PRIMARY_FIELD_NAME]: `${seq}. ${row.personName} / ${row.stageName}`,
       [MONTHLY_OUTPUT_PROJECT_FIELD_NAME]: row.projectName,
       [MONTHLY_OUTPUT_SOURCE_SPACE_FIELD_NAME]: row.sourceSpaceName,
       [MONTHLY_OUTPUT_SOURCE_BASE_FIELD_NAME]: row.sourceBaseName,
