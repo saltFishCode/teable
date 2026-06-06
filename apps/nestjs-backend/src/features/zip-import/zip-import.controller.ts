@@ -59,19 +59,12 @@ export class ZipImportController {
     @Param('baseId') baseId: string,
     @Param('tableId') tableId: string,
     @UploadedFile() file: Express.Multer.File,
-    @Body('mappingConfig') mappingConfig?: string,
-    @Body('autoGenStats') autoGenStats?: string
+    @Body('mappingConfig') mappingConfig?: string
   ): Promise<ZipImportSummary> {
     if (!file) {
       throw new BadRequestException('Missing zip file (form field "file").');
     }
-    return this.zipImportService.importIntoTable(
-      baseId,
-      tableId,
-      file.buffer,
-      this.parseImportConfig(mappingConfig),
-      autoGenStats !== 'false'
-    );
+    return this.zipImportService.importIntoTable(baseId, tableId, file.buffer, this.parseImportConfig(mappingConfig));
   }
 
   @Post(':baseId')
@@ -80,13 +73,11 @@ export class ZipImportController {
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_ZIP_SIZE } }))
   async importZip(
     @Param('baseId') baseId: string,
-    @UploadedFile() file: Express.Multer.File,
-    @Body('autoGenStats') autoGenStats?: string
+    @UploadedFile() file: Express.Multer.File
   ): Promise<ZipImportSummary> {
     if (!file) {
       throw new BadRequestException('Missing zip file (form field "file").');
     }
-    // multipart 文本字段是字符串；默认勾选，仅显式 "false" 时关闭。
-    return this.zipImportService.importZip(baseId, file.buffer, autoGenStats !== 'false');
+    return this.zipImportService.importZip(baseId, file.buffer);
   }
 }

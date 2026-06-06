@@ -14,7 +14,6 @@ import { CustomHttpException } from '../../custom.exception';
 import { AttachmentsService } from '../attachments/attachments.service';
 import { FieldOpenApiService } from '../field/open-api/field-open-api.service';
 import { RecordOpenApiService } from '../record/open-api/record-open-api.service';
-import { StatsService } from '../stats/stats.service';
 import { DEFAULT_VIEWS } from '../table/constant';
 import { TableOpenApiService } from '../table/open-api/table-open-api.service';
 import {
@@ -46,7 +45,6 @@ export interface ZipImportSummary {
   shotCount: number;
   recordCount: number;
   attachmentCount: number;
-  billingTableId?: string;
 }
 
 export interface ZipImportPreviewField {
@@ -94,8 +92,7 @@ export class ZipImportService {
     private readonly tableOpenApiService: TableOpenApiService,
     private readonly fieldOpenApiService: FieldOpenApiService,
     private readonly recordOpenApiService: RecordOpenApiService,
-    private readonly attachmentsService: AttachmentsService,
-    private readonly statsService: StatsService
+    private readonly attachmentsService: AttachmentsService
   ) {}
 
   async previewImport(baseId: string, zipBuffer: Buffer): Promise<ZipImportPreview> {
@@ -116,8 +113,7 @@ export class ZipImportService {
     baseId: string,
     tableId: string,
     zipBuffer: Buffer,
-    importRo: ZipImportIntoTableRo,
-    autoGenStats = true
+    importRo: ZipImportIntoTableRo
   ): Promise<ZipImportSummary> {
     const targetTable = await this.tableOpenApiService.getTable(baseId, tableId);
     return this.withAnalyzedArchive(zipBuffer, async (analyzed) => {
@@ -160,28 +156,17 @@ export class ZipImportService {
         records: [{ fields: {} }],
       });
 
-      let billingTableId: string | undefined;
-      if (autoGenStats) {
-        const billing = await this.statsService.generateBilling(baseId, tableId);
-        billingTableId = billing.billingTableId;
-      }
-
       return {
         tableId,
         tableName: targetTable.name,
         shotCount: analyzed.shots.length,
         recordCount,
         attachmentCount,
-        billingTableId,
       };
     });
   }
 
-  async importZip(
-    baseId: string,
-    zipBuffer: Buffer,
-    autoGenStats = true
-  ): Promise<ZipImportSummary> {
+  async importZip(baseId: string, zipBuffer: Buffer): Promise<ZipImportSummary> {
     return this.withAnalyzedArchive(zipBuffer, async (analyzed) => {
       const { shots, project, dispatchDate, category, sourceFields } = analyzed;
       const table = await this.tableOpenApiService.createTable(baseId, {
@@ -208,19 +193,12 @@ export class ZipImportService {
         recordCount += result.records.length;
       }
 
-      let billingTableId: string | undefined;
-      if (autoGenStats) {
-        const billing = await this.statsService.generateBilling(baseId);
-        billingTableId = billing.billingTableId;
-      }
-
       return {
         tableId: table.id,
         tableName: table.name,
         shotCount: shots.length,
         recordCount,
         attachmentCount,
-        billingTableId,
       };
     });
   }
