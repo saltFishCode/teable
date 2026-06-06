@@ -1,18 +1,22 @@
+import { Role } from '@teable/core';
 import { Plus } from '@teable/icons';
+import { useBase } from '@teable/sdk';
 import { CreateRecordModal } from '@teable/sdk/components';
 import { useIsReadOnlyPreview, useTablePermission } from '@teable/sdk/hooks';
 import { Button } from '@teable/ui-lib/shadcn/ui/button';
 import { useTranslation } from 'next-i18next';
 import { tableConfig } from '@/features/i18n/table.config';
-import { GenStatsButton, GridViewOperators, ImportExcelButton, ImportZipButton } from './components';
+import { GridViewOperators, ImportExcelButton, ImportZipButton } from './components';
 import { useViewConfigurable } from './hook';
 import { Others } from './Others';
 
 export const GridToolBar: React.FC = () => {
+  const base = useBase();
   const permission = useTablePermission();
   const { isViewConfigurable } = useViewConfigurable();
   const { t } = useTranslation(tableConfig.i18nNamespaces);
   const isReadOnlyPreview = useIsReadOnlyPreview();
+  const canAccessOwnerCreatorTools = [Role.Owner, Role.Creator].includes(base.role);
 
   return (
     <div className="flex h-[48px] items-center border-t px-1 py-2 sm:gap-1 sm:px-2 md:gap-2 md:px-4">
@@ -27,9 +31,13 @@ export const GridToolBar: React.FC = () => {
       <div className="flex flex-1 justify-between @container/toolbar">
         <GridViewOperators disabled={!isViewConfigurable} />
         <div className="flex shrink-0 items-center">
-          <ImportZipButton />
-          <ImportExcelButton />
-          <GenStatsButton />
+          {canAccessOwnerCreatorTools && (
+            <>
+              <ImportZipButton />
+              <ImportExcelButton />
+            </>
+          )}
+          {/* <GenStatsButton /> */}
           <Others />
         </div>
       </div>
