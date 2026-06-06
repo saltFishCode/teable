@@ -1,4 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
+import { FieldType } from '@teable/core';
 import { axios } from '@teable/openapi';
 import { useBaseId, useFieldStaticGetter } from '@teable/sdk';
 import { useFields, useTableId, useViewId } from '@teable/sdk/hooks';
@@ -346,10 +347,15 @@ export const ImportZipDialog: React.FC<IImportZipDialogProps> = ({ open, onOpenC
                 if (!mapping) {
                   return null;
                 }
+                const { Icon } = fieldStaticGetter(field.type as FieldType, {
+                  isLookup: false,
+                  hasAiConfig: false,
+                });
                 return (
                   <div key={field.name} className="rounded-md border px-3 py-2">
-                    <div className="mb-2 text-sm font-medium">
-                      {field.name}
+                    <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+                      <Icon className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="truncate">{field.name}</span>
                       <span className="ml-2 text-xs font-normal text-muted-foreground">
                         {field.type}
                       </span>

@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { generateAttachmentId } from '@teable/core';
+import { FieldType, generateAttachmentId } from '@teable/core';
 import { UploadType, analyzeFile, axios, importTypeMap, SUPPORTEDTYPE } from '@teable/openapi';
 import { AttachmentManager, useBaseId, useFieldStaticGetter } from '@teable/sdk';
 import { useFields, useTableId, useViewId } from '@teable/sdk/hooks';
@@ -400,8 +400,15 @@ export const ImportExcelDialog: React.FC<IImportExcelDialogProps> = ({ open, onO
               <div className="max-h-[28rem] space-y-2 overflow-y-auto rounded-md border p-2">
                 {currentMappings.map((mapping) => (
                   <div key={mapping.sourceColumnIndex} className="rounded-md border px-3 py-2">
-                    <div className="mb-2 text-sm font-medium">
-                      {mapping.sourceColumnName}
+                    <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+                      {(() => {
+                        const { Icon } = fieldStaticGetter(mapping.sourceFieldType as FieldType, {
+                          isLookup: false,
+                          hasAiConfig: false,
+                        });
+                        return <Icon className="size-4 shrink-0 text-muted-foreground" />;
+                      })()}
+                      <span className="truncate">{mapping.sourceColumnName}</span>
                       <span className="ml-2 text-xs font-normal text-muted-foreground">
                         {mapping.sourceFieldType}
                       </span>

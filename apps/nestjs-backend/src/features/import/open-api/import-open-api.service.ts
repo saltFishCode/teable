@@ -79,6 +79,11 @@ export interface ICurrentTableImportSummary {
   sourceWorkSheetKey: string;
 }
 
+interface ICurrentTableImportTargetField {
+  id: string;
+  type: FieldType;
+}
+
 /**
  * System-wide cap on **waiting** (queued but not yet processing) import jobs.
  * This is a global limit across all pods (BullMQ queue is shared via Redis).
@@ -453,7 +458,7 @@ export class ImportOpenApiService {
     }
 
     const existingFields = await this.fieldOpenApiService.getFields(tableId, { filterHidden: false });
-    const { targetFieldIdBySourceIndex, insertedFieldCount } = await this.prepareCurrentTableImportFields(
+    const { targetFieldBySourceIndex, insertedFieldCount } = await this.prepareCurrentTableImportFields(
       tableId,
       viewId,
       importRo.tz,
@@ -463,7 +468,7 @@ export class ImportOpenApiService {
 
     const dataRows = excludeFirstRow ? rows.slice(1) : rows;
     const records = dataRows
-      .map((row) => this.mapCurrentTableImportRow(row, targetFieldIdBySourceIndex))
+      .map((row) => this.mapCurrentTableImportRow(row, targetFieldBySourceIndex))
       .filter((record) => Object.keys(record.fields).length > 0);
 
     for (const batch of chunk(records, maxFieldsChunkSize)) {
@@ -600,10 +605,10 @@ export class ImportOpenApiService {
     tz: string | undefined,
     mappings: ICurrentTableImportMappingRo[],
     existingFields: Awaited<ReturnType<FieldOpenApiService['getFields']>>
-  ): Promise<{ targetFieldIdBySourceIndex: Map<number, string>; insertedFieldCount: number }> {
+  ): Promise<{ targetFieldBySourceIndex: Map<number, ICurrentTableImportTargetField>; insertedFieldCount: number }> {
     const existingFieldById = new Map(existingFields.map((field) => [field.id, field]));
     const existingFieldNames = new Set(existingFields.map((field) => field.name));
-    const targetFieldIdBySourceIndex = new Map<number, string>();
+    const targetFieldBySourceIndex = new Map<number, ICurrentTableImportTargetField>();
     const mappedTargetIds = new Set<string>();
     let insertedFieldCount = 0;
 
@@ -624,7 +629,11 @@ export class ImportOpenApiService {
         );
       }
       mappedTargetIds.add(mapping.targetFieldId);
-      targetFieldIdBySourceIndex.set(mapping.sourceColumnIndex, mapping.targetFieldId);
+      const targetField = existingFieldById.get(mapping.targetFieldId)!;
+      targetFieldBySourceIndex.set(mapping.sourceColumnIndex, {
+        id: mapping.targetFieldId,
+        type: targetField.type,
+      });
     }
 
     const insertMappings = mappings
@@ -654,23 +663,90 @@ export class ImportOpenApiService {
       );
       insertedFieldCount += 1;
       existingFieldNames.add(createdField.name);
-      targetFieldIdBySourceIndex.set(mapping.sourceColumnIndex, createdField.id);
+      targetFieldBySourceIndex.set(mapping.sourceColumnIndex, {
+        id: createdField.id,
+        type: createdField.type,
+      });
     }
 
-    return { targetFieldIdBySourceIndex, insertedFieldCount };
+    return { targetFieldBySourceIndex, insertedFieldCount };
   }
 
   private mapCurrentTableImportRow(
     row: unknown[],
-    targetFieldIdBySourceIndex: Map<number, string>
+    targetFieldBySourceIndex: Map<number, ICurrentTableImportTargetField>
   ): { fields: Record<string, unknown> } {
     const fields: Record<string, unknown> = {};
-    for (const [sourceColumnIndex, targetFieldId] of targetFieldIdBySourceIndex.entries()) {
+    for (const [sourceColumnIndex, targetField] of targetFieldBySourceIndex.entries()) {
       const value = row[sourceColumnIndex];
-      if (value !== undefined && value !== null && value !== '') {
-        fields[targetFieldId] = value;
+      const normalizedValue = this.normalizeCurrentTableImportValue(value, targetField.type);
+      if (normalizedValue !== undefined) {
+        fields[targetField.id] = normalizedValue;
       }
     }
     return { fields };
+  }
+
+  private normalizeCurrentTableImportValue(value: unknown, fieldType: FieldType): unknown {
+    if (value === undefined || value === null || value === '') {
+      return undefined;
+    }
+
+    if (fieldType !== FieldType.Date) {
+      return value;
+    }
+
+    const normalizedDate = this.normalizeImportedDateValue(value);
+    return normalizedDate ?? value;
+  }
+
+  private normalizeImportedDateValue(value: unknown): string | undefined {
+    const parsedDate = this.parseImportedDateValue(value);
+    if (!parsedDate) {
+      return undefined;
+    }
+
+    const year = parsedDate.getFullYear();
+    const month = String(parsedDate.getMonth() + 1).padStart(2, '0');
+    const day = String(parsedDate.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
+  private parseImportedDateValue(value: unknown): Date | undefined {
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
+      return value;
+    }
+
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      const excelEpoch = new Date(Date.UTC(1899, 11, 30));
+      const millisecondsPerDay = 24 * 60 * 60 * 1000;
+      const wholeDays = Math.trunc(value);
+      const fractionalDay = value - wholeDays;
+      const parsedDate = new Date(
+        excelEpoch.getTime() +
+          wholeDays * millisecondsPerDay +
+          Math.round(fractionalDay * millisecondsPerDay)
+      );
+      if (!Number.isNaN(parsedDate.getTime())) {
+        return parsedDate;
+      }
+    }
+
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (!trimmed) {
+        return undefined;
+      }
+      const normalizedText = trimmed
+        .replace(/\./g, '-')
+        .replace(/\//g, '-')
+        .replace(/\s+/g, ' ');
+      const parsedDate = new Date(normalizedText);
+      if (!Number.isNaN(parsedDate.getTime())) {
+        return parsedDate;
+      }
+    }
+
+    return undefined;
   }
 }

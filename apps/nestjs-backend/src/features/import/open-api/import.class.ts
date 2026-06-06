@@ -49,8 +49,17 @@ const reasonableYearMin = 1;
 const reasonableYearMax = 9999;
 const invalidDateStr = 'Invalid Date';
 
+function isDateObject(value: unknown): value is Date {
+  return value instanceof Date && !Number.isNaN(value.getTime());
+}
+
 function isValidDateForImport(value: unknown): boolean {
   if (value === '' || value == null) return false;
+
+  if (isDateObject(value)) {
+    const year = value.getFullYear();
+    return year >= reasonableYearMin && year <= reasonableYearMax;
+  }
 
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return false;
@@ -523,11 +532,38 @@ export class ExcelImporter extends Importer {
         });
         stream.on('end', function () {
           const buf = Buffer.concat(buffers);
-          const workbook = XLSX.read(buf, { dense: true });
+          const workbook = XLSX.read(buf, { dense: true, cellDates: true });
           const result: IParseResult = {};
+
+          const getCellValue = (cell: XLSX.CellObject | undefined) => {
+            if (!cell) {
+              return undefined;
+            }
+
+            if (cell.t === 'd' && isDateObject(cell.v)) {
+              return cell.v;
+            }
+
+            if (cell.t === 'n' && cell.z && XLSX.SSF.is_date(cell.z)) {
+              const parsedDate = XLSX.SSF.parse_date_code(cell.v as number);
+              if (parsedDate) {
+                return new Date(
+                  parsedDate.y,
+                  parsedDate.m - 1,
+                  parsedDate.d,
+                  parsedDate.H,
+                  parsedDate.M,
+                  parsedDate.S
+                );
+              }
+            }
+
+            return cell.v ?? cell.w;
+          };
+
           Object.keys(workbook.Sheets).forEach((name) => {
             result[name] = workbook.Sheets[name]['!data']?.map((item) =>
-              item.map((v) => v.w ?? v.v)
+              item.map((cell) => getCellValue(cell))
             ) as unknown[][];
           });
           res(result);
