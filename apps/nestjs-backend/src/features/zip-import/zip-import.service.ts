@@ -19,7 +19,6 @@ import { TableOpenApiService } from '../table/open-api/table-open-api.service';
 import {
   deriveCategory,
   deriveDispatchDate,
-  deriveProjectFromName,
   estimateShotCount,
 } from './autofill';
 import { scanDelivery } from './parser/delivery-scanner';
@@ -75,7 +74,6 @@ export interface ZipImportIntoTableRo {
 
 interface IAnalyzedZipImport {
   shots: ShotFolder[];
-  project: string;
   dispatchDate: string;
   category: string;
   sourceFields: IFieldRo[];
@@ -127,7 +125,6 @@ export class ZipImportService {
       );
       const { records: sourceRecords, attachmentCount } = await this.buildSourceRecords(
         analyzed.shots,
-        analyzed.project,
         analyzed.dispatchDate,
         analyzed.category
       );
@@ -168,7 +165,7 @@ export class ZipImportService {
 
   async importZip(baseId: string, zipBuffer: Buffer): Promise<ZipImportSummary> {
     return this.withAnalyzedArchive(zipBuffer, async (analyzed) => {
-      const { shots, project, dispatchDate, category, sourceFields } = analyzed;
+      const { shots, dispatchDate, category, sourceFields } = analyzed;
       const table = await this.tableOpenApiService.createTable(baseId, {
         name: SHOT_TABLE_NAME,
         fields: sourceFields,
@@ -177,7 +174,6 @@ export class ZipImportService {
       });
       const { records, attachmentCount } = await this.buildSourceRecords(
         shots,
-        project,
         dispatchDate,
         category
       );
@@ -216,20 +212,18 @@ export class ZipImportService {
       const { shots, deliveryRootPath } = await scanDelivery(extractDir);
       if (shots.length === 0) {
         throw new CustomHttpException(
-          'No shot folders (e.g. GC_04_*) found in the zip.',
+          'No shot folders (e.g. PROJECT_04_*) found in the zip.',
           HttpErrorCode.VALIDATION_ERROR
         );
       }
 
       const rootName = path.basename(deliveryRootPath);
-      const project = deriveProjectFromName(rootName);
       const dispatchDate = deriveDispatchDate(rootName);
       const category = deriveCategory(rootName);
       const episodes = [...new Set(shots.map((shot) => shot.parsed.episode))];
 
       return await handler({
         shots,
-        project,
         dispatchDate,
         category,
         sourceFields: buildShotTableFields(episodes),
@@ -386,7 +380,6 @@ export class ZipImportService {
 
   private async buildSourceRecords(
     shots: ShotFolder[],
-    project: string,
     dispatchDate: string,
     category: string
   ): Promise<{ records: { fields: Record<string, unknown> }[]; attachmentCount: number }> {
@@ -400,7 +393,7 @@ export class ZipImportService {
       const attachments = await this.uploadShotAttachments(shot);
       attachmentCount += Object.values(attachments).reduce((sum, list) => sum + list.length, 0);
       records.push({
-        fields: this.buildRecordFields(shot, attachments, seq, project, dispatchDate, category),
+        fields: this.buildRecordFields(shot, attachments, seq, dispatchDate, category),
       });
     }
 
@@ -528,14 +521,13 @@ export class ZipImportService {
     shot: ShotFolder,
     attachments: Record<string, IAttachmentItem[]>,
     seq: number,
-    project: string,
     dispatchDate: string,
     category: string
   ): Record<string, unknown> {
     return {
       [SEQ_FIELD_NAME]: seq,
       [SHOT_NO_FIELD_NAME]: shot.parsed.rawName,
-      [PROJECT_FIELD_NAME]: project,
+      [PROJECT_FIELD_NAME]: shot.parsed.projectPrefix,
       [DISPATCH_DATE_FIELD_NAME]: dispatchDate,
       [CATEGORY_FIELD_NAME]: category,
       [EPISODE_FIELD_NAME]: shot.parsed.episode,

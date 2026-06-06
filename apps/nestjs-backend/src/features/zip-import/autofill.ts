@@ -16,13 +16,13 @@ export const deriveDispatchDate = (name: string): string => {
   return `${month}月${day}日`;
 };
 
-// 项目码：【TOAI】GC_04_下动着_260508 → GC。抓不到返回 ''（不报错）。
+// 项目码：【TOAI】PROJECT_04_下动着_260508 → PROJECT。抓不到返回 ''（不报错）。
 export const deriveProjectFromName = (name: string): string => {
   const m = name.match(/】\s*([^_】]+)_/);
   return m ? m[1].trim() : '';
 };
 
-// 分类段（项目_集数_<分类>_日期）：【TOAI】GC_04_下动着_260508 → 下动着。抓不到返回 ''（不报错）。
+// 分类段（项目_集数_<分类>_日期）：【TOAI】PROJECT_04_下动着_260508 → 下动着。抓不到返回 ''（不报错）。
 export const deriveCategory = (name: string): string => {
   const m = name.match(/】\s*[^_】]+_[^_]+_([^_]+)_\d{6}/);
   return m ? m[1].trim() : '';

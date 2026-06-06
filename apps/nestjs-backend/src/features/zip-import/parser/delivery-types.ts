@@ -8,6 +8,7 @@ export interface ParsedShotName {
   cardNo: string;
   cuts: string[];
   episode: string;
+  projectPrefix: string;
   processes: ProcessToken[];
   rawName: string;
 }

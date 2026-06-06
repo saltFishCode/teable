@@ -16,8 +16,9 @@ const isCutToken = (token: string): boolean => CUT_TOKEN_PATTERN.test(token);
 export const parseShotName = (input: string): ParsedShotName => {
   const normalized = normalizeNfc(input).trim();
   const tokens = normalized.split('_').filter(Boolean);
+  const projectPrefix = tokens[0];
 
-  if (tokens.length < 3 || tokens[0] !== 'GC' || !/^\d+$/.test(tokens[1] ?? '')) {
+  if (tokens.length < 3 || !projectPrefix || !/^\d+$/.test(tokens[1] ?? '')) {
     throw new ShotNameParseError(input);
   }
 
@@ -54,7 +55,8 @@ export const parseShotName = (input: string): ParsedShotName => {
     author: authorTokens.length > 0 ? authorTokens.join('_') : undefined,
     cardNo: cuts.join('_'),
     cuts,
-    episode: `GC_${tokens[1]}`,
+    episode: `${projectPrefix}_${tokens[1]}`,
+    projectPrefix,
     processes,
     rawName: normalized,
   };
