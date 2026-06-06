@@ -96,7 +96,7 @@ export const BasePageRouter = () => {
           href: `/base/${baseId}/authority-matrix`,
           label: t('common:noun.authorityMatrix'),
           Icon: Lock,
-          hidden: !basePermission?.['base|authority_matrix_config'],
+          hidden: true,
           billingLevel: BillingProductLevel.Business,
         },
       ].filter((item) => !item.hidden),
