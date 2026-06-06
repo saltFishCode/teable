@@ -6,7 +6,7 @@ import { useIsReadOnlyPreview, useTablePermission } from '@teable/sdk/hooks';
 import { Button } from '@teable/ui-lib/shadcn/ui/button';
 import { useTranslation } from 'next-i18next';
 import { tableConfig } from '@/features/i18n/table.config';
-import { GridViewOperators, ImportExcelButton, ImportZipButton } from './components';
+import { GridViewOperators, ImportExcelButton, ImportZipButton, StatsGenerateButton } from './components';
 import { useViewConfigurable } from './hook';
 import { Others } from './Others';
 
@@ -35,6 +35,7 @@ export const GridToolBar: React.FC = () => {
             <>
               <ImportZipButton />
               <ImportExcelButton />
+              <StatsGenerateButton />
             </>
           )}
           {/* <GenStatsButton /> */}
