@@ -1,9 +1,33 @@
-import { Controller, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Param, Post, UseGuards } from '@nestjs/common';
+import { z } from '@teable/openapi';
+import { ZodValidationPipe } from '../../zod.validation.pipe';
 import { Permissions } from '../auth/decorators/permissions.decorator';
 import { TokenAccess } from '../auth/decorators/token.decorator';
 import { PermissionGuard } from '../auth/guard/permission.guard';
-import type { IBillingSummary } from './stats.service';
+import type {
+  IBillingSummary,
+  IInternalMonthlyOutputSummary,
+  IMonthlyOutputSourceValidationItem,
+} from './stats.service';
 import { StatsService } from './stats.service';
+
+const monthlyOutputSourceTableSchema = z.object({
+  baseId: z.string(),
+  tableId: z.string(),
+});
+
+const validateMonthlyOutputSourcesRoSchema = z.object({
+  sourceSpaceId: z.string(),
+  sourceTables: z.array(monthlyOutputSourceTableSchema),
+});
+
+const generateInternalMonthlyOutputRoSchema = z.object({
+  sourceSpaceId: z.string(),
+  sourceTables: z.array(monthlyOutputSourceTableSchema).min(1),
+});
+
+type IValidateMonthlyOutputSourcesRo = z.infer<typeof validateMonthlyOutputSourcesRoSchema>;
+type IGenerateInternalMonthlyOutputRo = z.infer<typeof generateInternalMonthlyOutputRoSchema>;
 
 @Controller('api/stats')
 @UseGuards(PermissionGuard)
@@ -15,5 +39,31 @@ export class StatsController {
   @TokenAccess()
   async generateBilling(@Param('baseId') baseId: string): Promise<IBillingSummary> {
     return this.statsService.generateBilling(baseId);
+  }
+
+  @Post(':baseId/internal-monthly-output/validate-sources')
+  @Permissions('base|table_import')
+  @TokenAccess()
+  async validateInternalMonthlyOutputSources(
+    @Param('baseId') baseId: string,
+    @Body(new ZodValidationPipe(validateMonthlyOutputSourcesRoSchema))
+    validateRo: IValidateMonthlyOutputSourcesRo
+  ): Promise<IMonthlyOutputSourceValidationItem[]> {
+    return this.statsService.validateInternalMonthlyOutputSources(
+      baseId,
+      validateRo.sourceSpaceId,
+      validateRo.sourceTables
+    );
+  }
+
+  @Post(':baseId/internal-monthly-output')
+  @Permissions('base|table_import')
+  @TokenAccess()
+  async generateInternalMonthlyOutput(
+    @Param('baseId') baseId: string,
+    @Body(new ZodValidationPipe(generateInternalMonthlyOutputRoSchema))
+    generateRo: IGenerateInternalMonthlyOutputRo
+  ): Promise<IInternalMonthlyOutputSummary> {
+    return this.statsService.generateInternalMonthlyOutput(baseId, generateRo);
   }
 }

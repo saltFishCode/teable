@@ -3,6 +3,7 @@ import { useBase } from '@teable/sdk/hooks';
 import { ChangelogNotification } from '@/components/changelog';
 import { BaseNodeTree } from './BaseNodeTree';
 import { BasePageRouter } from './BasePageRouter';
+import { BaseSidebarStatsGenerateButton } from './BaseSidebarStatsGenerateButton';
 
 export const BaseSideBar = (props: {
   renderWinFreeCredit?: (spaceId: string) => React.ReactNode;
@@ -12,6 +13,9 @@ export const BaseSideBar = (props: {
   return (
     <>
       <BasePageRouter />
+      <div className="px-3">
+        <BaseSidebarStatsGenerateButton />
+      </div>
       {/* <TableList /> */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <BaseNodeTree />

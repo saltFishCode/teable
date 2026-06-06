@@ -1,10 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { IRecord } from '@teable/core';
-import { FieldKeyType, HttpErrorCode } from '@teable/core';
+import type { IFieldRo, IRecord } from '@teable/core';
+import { FieldKeyType, FieldType, HttpErrorCode } from '@teable/core';
 import { CustomHttpException } from '../../custom.exception';
 import { FieldOpenApiService } from '../field/open-api/field-open-api.service';
 import { RecordOpenApiService } from '../record/open-api/record-open-api.service';
 import { RecordService } from '../record/record.service';
+import { SpaceService } from '../space/space.service';
 import { DEFAULT_VIEWS } from '../table/constant';
 import { TableOpenApiService } from '../table/open-api/table-open-api.service';
 import {
@@ -34,6 +35,29 @@ export interface IBillingSummary {
   sourceRecordCount: number;
 }
 
+export interface IMonthlyOutputSourceTableRo {
+  baseId: string;
+  tableId: string;
+}
+
+export interface IMonthlyOutputSourceValidationItem {
+  baseId: string;
+  baseName: string;
+  tableId: string;
+  tableName: string;
+  isValid: boolean;
+  missingRequiredFields: string[];
+  matchedStageCount: number;
+}
+
+export interface IInternalMonthlyOutputSummary {
+  targetTableId: string;
+  targetTableName: string;
+  selectedTableCount: number;
+  generatedRowCount: number;
+  sourceRecordCount: number;
+}
+
 // 一镜头一行的请款明细。动画/着色张数对同镜头多行（多人员分摊）求和，shot 级属性取首个非空。
 interface IBillingRow {
   shotNo: string;
@@ -46,9 +70,107 @@ interface IBillingRow {
   remark: string;
 }
 
+interface IMonthlyOutputStageDefinition {
+  stageName: string;
+  personFieldName: string;
+  pieceworkFieldName: string;
+}
+
+interface IResolvedMonthlyOutputSource {
+  baseId: string;
+  baseName: string;
+  tableId: string;
+  tableName: string;
+  isValid: boolean;
+  missingRequiredFields: string[];
+  matchedStages: IMonthlyOutputStageDefinition[];
+}
+
+interface IInternalMonthlyOutputRow {
+  month: string;
+  projectName: string;
+  sourceSpaceName: string;
+  sourceBaseName: string;
+  sourceTableName: string;
+  personName: string;
+  stageName: string;
+  pieceworkTotal: number;
+  recordCount: number;
+}
+
 const READ_PAGE_SIZE = 200;
 const DELETE_BATCH_SIZE = 200;
 const CREATE_BATCH_SIZE = 50;
+const MONTHLY_OUTPUT_PRIMARY_FIELD_NAME = '统计项';
+const MONTHLY_OUTPUT_MONTH_FIELD_NAME = '月份';
+const MONTHLY_OUTPUT_PROJECT_FIELD_NAME = '项目名';
+const MONTHLY_OUTPUT_SOURCE_SPACE_FIELD_NAME = '来源空间';
+const MONTHLY_OUTPUT_SOURCE_BASE_FIELD_NAME = '来源数据库';
+const MONTHLY_OUTPUT_SOURCE_TABLE_FIELD_NAME = '来源表';
+const MONTHLY_OUTPUT_PERSON_FIELD_NAME = '人员';
+const MONTHLY_OUTPUT_STAGE_FIELD_NAME = '工序';
+const MONTHLY_OUTPUT_TOTAL_FIELD_NAME = '计件汇总';
+const MONTHLY_OUTPUT_RECORD_COUNT_FIELD_NAME = '记录数';
+const MONTHLY_OUTPUT_REQUIRED_BASE_FIELDS = ['项目名', '下发日期', '镜头号'];
+const MONTHLY_OUTPUT_STAGE_DEFINITIONS: IMonthlyOutputStageDefinition[] = [
+  { stageName: '一原', personFieldName: '一原人员', pieceworkFieldName: '一原个人计件' },
+  { stageName: '一原作监', personFieldName: '一原作监人员', pieceworkFieldName: '一原作监个人计件' },
+  { stageName: '二原', personFieldName: '二原人员', pieceworkFieldName: '二原个人计件' },
+  { stageName: '二原作监', personFieldName: '二原作监人员', pieceworkFieldName: '二原作监个人计件' },
+  { stageName: '动画', personFieldName: '动画人员', pieceworkFieldName: '动画个人计件' },
+  { stageName: '上色', personFieldName: '上色人员', pieceworkFieldName: '上色个人计件' },
+];
+const MONTHLY_OUTPUT_TABLE_FIELDS: IFieldRo[] = [
+  {
+    name: MONTHLY_OUTPUT_MONTH_FIELD_NAME,
+    type: FieldType.SingleLineText,
+  },
+  {
+    name: MONTHLY_OUTPUT_PROJECT_FIELD_NAME,
+    type: FieldType.SingleLineText,
+  },
+  {
+    name: MONTHLY_OUTPUT_SOURCE_SPACE_FIELD_NAME,
+    type: FieldType.SingleLineText,
+  },
+  {
+    name: MONTHLY_OUTPUT_SOURCE_BASE_FIELD_NAME,
+    type: FieldType.SingleLineText,
+  },
+  {
+    name: MONTHLY_OUTPUT_SOURCE_TABLE_FIELD_NAME,
+    type: FieldType.SingleLineText,
+  },
+  {
+    name: MONTHLY_OUTPUT_PERSON_FIELD_NAME,
+    type: FieldType.SingleLineText,
+  },
+  {
+    name: MONTHLY_OUTPUT_STAGE_FIELD_NAME,
+    type: FieldType.SingleLineText,
+  },
+  {
+    name: MONTHLY_OUTPUT_TOTAL_FIELD_NAME,
+    type: FieldType.Number,
+    options: {
+      formatting: {
+        type: 'decimal',
+        precision: 2,
+      },
+    },
+  },
+  {
+    name: MONTHLY_OUTPUT_RECORD_COUNT_FIELD_NAME,
+    type: FieldType.Number,
+    options: {
+      formatting: {
+        type: 'decimal',
+        precision: 0,
+      },
+    },
+  },
+];
+const INTERNAL_MONTHLY_OUTPUT_TABLE_NAME = '内部月产量统计';
 
 @Injectable()
 export class StatsService {
@@ -58,7 +180,8 @@ export class StatsService {
     private readonly tableOpenApiService: TableOpenApiService,
     private readonly fieldOpenApiService: FieldOpenApiService,
     private readonly recordService: RecordService,
-    private readonly recordOpenApiService: RecordOpenApiService
+    private readonly recordOpenApiService: RecordOpenApiService,
+    private readonly spaceService: SpaceService
   ) {}
 
   // 唯一入口（导入自动触发 / 工具栏按钮都调它）：按 baseId 找最近导入的制品镜头表，按镜头号聚合成
@@ -77,6 +200,70 @@ export class StatsService {
       tableCreated: created,
       rowCount: rows.length,
       sourceRecordCount: records.length,
+    };
+  }
+
+  async validateInternalMonthlyOutputSources(
+    _targetBaseId: string,
+    sourceSpaceId: string,
+    sourceTables: IMonthlyOutputSourceTableRo[]
+  ): Promise<IMonthlyOutputSourceValidationItem[]> {
+    const resolved = await this.resolveInternalMonthlyOutputSources(sourceSpaceId, sourceTables);
+    return resolved.map((item) => ({
+      baseId: item.baseId,
+      baseName: item.baseName,
+      tableId: item.tableId,
+      tableName: item.tableName,
+      isValid: item.isValid,
+      missingRequiredFields: item.missingRequiredFields,
+      matchedStageCount: item.matchedStages.length,
+    }));
+  }
+
+  async generateInternalMonthlyOutput(
+    baseId: string,
+    input: {
+      sourceSpaceId: string;
+      sourceTables: IMonthlyOutputSourceTableRo[];
+    }
+  ): Promise<IInternalMonthlyOutputSummary> {
+    const resolvedSources = await this.resolveInternalMonthlyOutputSources(
+      input.sourceSpaceId,
+      input.sourceTables
+    );
+    const invalidSources = resolvedSources.filter((item) => !item.isValid);
+    if (invalidSources.length > 0) {
+      const invalidNames = invalidSources.map((item) => `${item.baseName}/${item.tableName}`).join(', ');
+      throw new CustomHttpException(
+        `存在不符合制片模板的来源表：${invalidNames}`,
+        HttpErrorCode.BAD_REQUEST
+      );
+    }
+
+    const sourceSpaceName = await this.resolveSpaceName(input.sourceSpaceId);
+    const { rows, sourceRecordCount } = await this.aggregateInternalMonthlyOutputRows(
+      resolvedSources,
+      sourceSpaceName
+    );
+
+    const targetTable = await this.tableOpenApiService.createTable(baseId, {
+      name: INTERNAL_MONTHLY_OUTPUT_TABLE_NAME,
+      fields: this.buildInternalMonthlyOutputTableFields(),
+      views: DEFAULT_VIEWS,
+      records: [],
+    });
+    await this.replaceInternalMonthlyOutputRecords(targetTable.id, rows);
+
+    this.logger.log(
+      `Generated internal monthly output stats for table ${targetTable.id} from ${resolvedSources.length} source tables`
+    );
+
+    return {
+      targetTableId: targetTable.id,
+      targetTableName: targetTable.name,
+      selectedTableCount: resolvedSources.length,
+      generatedRowCount: rows.length,
+      sourceRecordCount,
     };
   }
 
@@ -125,6 +312,29 @@ export class StatsService {
     return String(value ?? '').trim();
   }
 
+  private toMonthText(value: unknown): string {
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
+      const year = value.getFullYear();
+      const month = String(value.getMonth() + 1).padStart(2, '0');
+      return `${year}-${month}`;
+    }
+
+    const text = this.toText(value);
+    if (!text) {
+      return '未归档';
+    }
+
+    const normalized = text.replace(/\./g, '-').replace(/\//g, '-').replace(/\s+/g, ' ');
+    const parsed = new Date(normalized);
+    if (Number.isNaN(parsed.getTime())) {
+      return text;
+    }
+
+    const year = parsed.getFullYear();
+    const month = String(parsed.getMonth() + 1).padStart(2, '0');
+    return `${year}-${month}`;
+  }
+
   // 按镜头号聚合成一行一镜头。shot 级属性（项目/下发日期/集数/卡数/备注）取首个非空；
   // 动画张数=Σ关键帧张数、着色张数=ΣAI上色张数（同镜头被拆成多人员行时合回一行）。保持首次出现顺序。
   private aggregateByShot(records: IRecord[]): IBillingRow[] {
@@ -164,6 +374,175 @@ export class StatsService {
     }
 
     return [...rows.values()];
+  }
+
+  private async resolveInternalMonthlyOutputSources(
+    sourceSpaceId: string,
+    sourceTables: IMonthlyOutputSourceTableRo[]
+  ): Promise<IResolvedMonthlyOutputSource[]> {
+    const deduplicatedSourceTables = Array.from(
+      new Map(sourceTables.map((item) => [`${item.baseId}:${item.tableId}`, item])).values()
+    );
+
+    if (!deduplicatedSourceTables.length) {
+      return [];
+    }
+
+    const sourceBases = await this.spaceService.getBaseListBySpaceId(sourceSpaceId);
+    const baseById = new Map(sourceBases.map((base) => [base.id, base]));
+    const tableMapByBaseId = new Map<
+      string,
+      Awaited<ReturnType<TableOpenApiService['getTables']>>
+    >();
+
+    for (const baseId of new Set(deduplicatedSourceTables.map((item) => item.baseId))) {
+      if (baseById.has(baseId)) {
+        tableMapByBaseId.set(baseId, await this.tableOpenApiService.getTables(baseId));
+      }
+    }
+
+    const resolved: IResolvedMonthlyOutputSource[] = [];
+    for (const sourceTable of deduplicatedSourceTables) {
+      const base = baseById.get(sourceTable.baseId);
+      if (!base) {
+        resolved.push({
+          baseId: sourceTable.baseId,
+          baseName: '未知数据库',
+          tableId: sourceTable.tableId,
+          tableName: '未知表格',
+          isValid: false,
+          missingRequiredFields: ['来源数据库不存在或当前用户不可访问'],
+          matchedStages: [],
+        });
+        continue;
+      }
+
+      const tables = tableMapByBaseId.get(sourceTable.baseId) ?? [];
+      const table = tables.find((item) => item.id === sourceTable.tableId);
+      if (!table) {
+        resolved.push({
+          baseId: sourceTable.baseId,
+          baseName: base.name,
+          tableId: sourceTable.tableId,
+          tableName: '未知表格',
+          isValid: false,
+          missingRequiredFields: ['来源表格不存在或当前用户不可访问'],
+          matchedStages: [],
+        });
+        continue;
+      }
+
+      const fields = await this.fieldOpenApiService.getFields(table.id, { filterHidden: false });
+      const inspection = this.inspectMonthlyOutputTemplateFields(
+        new Set(fields.map((field) => field.name))
+      );
+      resolved.push({
+        baseId: base.id,
+        baseName: base.name,
+        tableId: table.id,
+        tableName: table.name,
+        isValid: inspection.isValid,
+        missingRequiredFields: inspection.missingRequiredFields,
+        matchedStages: inspection.matchedStages,
+      });
+    }
+
+    return resolved;
+  }
+
+  private inspectMonthlyOutputTemplateFields(fieldNames: Set<string>): {
+    isValid: boolean;
+    missingRequiredFields: string[];
+    matchedStages: IMonthlyOutputStageDefinition[];
+  } {
+    const missingRequiredFields = MONTHLY_OUTPUT_REQUIRED_BASE_FIELDS.filter(
+      (fieldName) => !fieldNames.has(fieldName)
+    );
+    const matchedStages = MONTHLY_OUTPUT_STAGE_DEFINITIONS.filter(
+      ({ personFieldName, pieceworkFieldName }) =>
+        fieldNames.has(personFieldName) && fieldNames.has(pieceworkFieldName)
+    );
+
+    if (matchedStages.length === 0) {
+      missingRequiredFields.push('至少一组“人员 + 个人计件”字段');
+    }
+
+    return {
+      isValid: missingRequiredFields.length === 0,
+      missingRequiredFields,
+      matchedStages,
+    };
+  }
+
+  private async resolveSpaceName(spaceId: string): Promise<string> {
+    const spaces = await this.spaceService.getSpaceList();
+    return spaces.find((space) => space.id === spaceId)?.name ?? '未知空间';
+  }
+
+  private async aggregateInternalMonthlyOutputRows(
+    sources: IResolvedMonthlyOutputSource[],
+    sourceSpaceName: string
+  ): Promise<{ rows: IInternalMonthlyOutputRow[]; sourceRecordCount: number }> {
+    const rowMap = new Map<string, IInternalMonthlyOutputRow>();
+    let sourceRecordCount = 0;
+
+    for (const source of sources) {
+      const records = await this.readAllRecords(source.tableId);
+      sourceRecordCount += records.length;
+
+      for (const record of records) {
+        const fields = record.fields;
+        const month = this.toMonthText(fields['下发日期']);
+        const projectName = this.toText(fields['项目名']) || '未命名项目';
+
+        for (const stage of source.matchedStages) {
+          const personName = this.toText(fields[stage.personFieldName]);
+          if (!personName) {
+            continue;
+          }
+
+          const key = [
+            month,
+            projectName,
+            source.baseName,
+            source.tableName,
+            personName,
+            stage.stageName,
+          ].join('\u0001');
+          let row = rowMap.get(key);
+          if (!row) {
+            row = {
+              month,
+              projectName,
+              sourceSpaceName,
+              sourceBaseName: source.baseName,
+              sourceTableName: source.tableName,
+              personName,
+              stageName: stage.stageName,
+              pieceworkTotal: 0,
+              recordCount: 0,
+            };
+            rowMap.set(key, row);
+          }
+
+          row.pieceworkTotal += this.toNumber(fields[stage.pieceworkFieldName]);
+          row.recordCount += 1;
+        }
+      }
+    }
+
+    const rows = [...rowMap.values()].sort((a, b) => {
+      return (
+        a.month.localeCompare(b.month, 'zh-CN') ||
+        a.projectName.localeCompare(b.projectName, 'zh-CN') ||
+        a.sourceBaseName.localeCompare(b.sourceBaseName, 'zh-CN') ||
+        a.sourceTableName.localeCompare(b.sourceTableName, 'zh-CN') ||
+        a.personName.localeCompare(b.personName, 'zh-CN') ||
+        a.stageName.localeCompare(b.stageName, 'zh-CN')
+      );
+    });
+
+    return { rows, sourceRecordCount };
   }
 
   // 找到或新建独立「请款表」。合计金额是公式列、引用本表数字列 id，要等基础列建好再单独建。
@@ -211,6 +590,17 @@ export class StatsService {
     return new Set(fields.map((field) => field.name));
   }
 
+  private buildInternalMonthlyOutputTableFields(): IFieldRo[] {
+    return [
+      {
+        name: MONTHLY_OUTPUT_PRIMARY_FIELD_NAME,
+        type: FieldType.SingleLineText,
+        isPrimary: true,
+      } as IFieldRo,
+      ...MONTHLY_OUTPUT_TABLE_FIELDS,
+    ];
+  }
+
   // 幂等刷新：清空旧记录 → 写入聚合记录（请款表是快照）。合计金额是公式列，不写。
   private async replaceBillingRecords(billingTableId: string, rows: IBillingRow[]): Promise<void> {
     const stale = await this.readAllRecords(billingTableId);
@@ -234,6 +624,26 @@ export class StatsService {
     }
   }
 
+  private async replaceInternalMonthlyOutputRecords(
+    tableId: string,
+    rows: IInternalMonthlyOutputRow[]
+  ): Promise<void> {
+    if (!rows.length) {
+      return;
+    }
+
+    const records = rows.map((row, index) => ({
+      fields: this.buildInternalMonthlyOutputRecordFields(row, index + 1),
+    }));
+    for (let i = 0; i < records.length; i += CREATE_BATCH_SIZE) {
+      await this.recordOpenApiService.createRecords(tableId, {
+        fieldKeyType: FieldKeyType.Name,
+        typecast: true,
+        records: records.slice(i, i + CREATE_BATCH_SIZE),
+      });
+    }
+  }
+
   private buildBillingRecordFields(row: IBillingRow, seq: number): Record<string, unknown> {
     return {
       [SEQ_FIELD_NAME]: seq,
@@ -245,6 +655,24 @@ export class StatsService {
       [ANIM_COUNT_FIELD_NAME]: row.animCount,
       [COLOR_COUNT_FIELD_NAME]: row.colorCount,
       [REMARK_FIELD_NAME]: row.remark,
+    };
+  }
+
+  private buildInternalMonthlyOutputRecordFields(
+    row: IInternalMonthlyOutputRow,
+    seq: number
+  ): Record<string, unknown> {
+    return {
+      [MONTHLY_OUTPUT_PRIMARY_FIELD_NAME]: `${seq}. ${row.month} / ${row.personName} / ${row.stageName}`,
+      [MONTHLY_OUTPUT_MONTH_FIELD_NAME]: row.month,
+      [MONTHLY_OUTPUT_PROJECT_FIELD_NAME]: row.projectName,
+      [MONTHLY_OUTPUT_SOURCE_SPACE_FIELD_NAME]: row.sourceSpaceName,
+      [MONTHLY_OUTPUT_SOURCE_BASE_FIELD_NAME]: row.sourceBaseName,
+      [MONTHLY_OUTPUT_SOURCE_TABLE_FIELD_NAME]: row.sourceTableName,
+      [MONTHLY_OUTPUT_PERSON_FIELD_NAME]: row.personName,
+      [MONTHLY_OUTPUT_STAGE_FIELD_NAME]: row.stageName,
+      [MONTHLY_OUTPUT_TOTAL_FIELD_NAME]: row.pieceworkTotal,
+      [MONTHLY_OUTPUT_RECORD_COUNT_FIELD_NAME]: row.recordCount,
     };
   }
 }

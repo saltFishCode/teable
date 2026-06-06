@@ -1,4 +1,6 @@
+import { Role } from '@teable/core';
 import { BarChart2 } from '@teable/icons';
+import { useBase } from '@teable/sdk/hooks';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -7,22 +9,29 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@teable/ui-lib/shadcn';
+import { Button } from '@teable/ui-lib/shadcn/ui/button';
 import { useState } from 'react';
-import { ToolBarButton } from '../ToolBarButton';
-import { InternalMonthlyOutputStatsDialog } from './InternalMonthlyOutputStatsDialog';
+import { InternalMonthlyOutputStatsDialog } from '../../view/tool-bar/components/InternalMonthlyOutputStatsDialog';
 
-export const StatsGenerateButton: React.FC = () => {
+export const BaseSidebarStatsGenerateButton: React.FC = () => {
+  const base = useBase();
   const [monthlyOutputOpen, setMonthlyOutputOpen] = useState(false);
+
+  if (![Role.Owner, Role.Creator].includes(base.role)) {
+    return null;
+  }
 
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <ToolBarButton text="统计生成" textClassName="@2xl/toolbar:inline">
-            <BarChart2 className="size-4 shrink-0 text-sm" />
-          </ToolBarButton>
+          <Button variant="ghost" size="xs" className="my-[2px] w-full justify-start text-sm font-normal">
+            <BarChart2 className="size-4 shrink-0" />
+            <p className="truncate">统计生成</p>
+            <div className="grow basis-0" />
+          </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuContent align="start" className="min-w-[220px]">
           <DropdownMenuLabel className="px-2 text-xs font-normal text-muted-foreground">
             统计分析
           </DropdownMenuLabel>

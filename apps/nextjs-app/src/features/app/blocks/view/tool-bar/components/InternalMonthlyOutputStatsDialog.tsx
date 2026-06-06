@@ -1,8 +1,21 @@
-import { AlertCircle, Database, Table2 } from '@teable/icons';
-import { useBase, useTable } from '@teable/sdk';
+import { useMutation } from '@tanstack/react-query';
+import { Database, Table2 } from '@teable/icons';
+import { axios, getBaseList, getTableList } from '@teable/openapi';
+import { ReactQueryKeys } from '@teable/sdk/config';
+import { useBase } from '@teable/sdk';
 import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@teable/ui-lib';
-import { Alert, AlertDescription, Input, Label, RadioGroup, RadioGroupItem } from '@teable/ui-lib/shadcn';
-import { useEffect, useState } from 'react';
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Checkbox,
+  Label,
+  ScrollArea,
+} from '@teable/ui-lib/shadcn';
+import { toast } from '@teable/ui-lib/shadcn/ui/sonner';
+import { useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'next/router';
 import { EditableSpaceSelect } from '@/features/app/blocks/space/component/EditableSpaceSelect';
 
 interface IInternalMonthlyOutputStatsDialogProps {
@@ -10,48 +23,239 @@ interface IInternalMonthlyOutputStatsDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-type DestinationMode = 'newBaseInOtherSpace' | 'existingBase';
+interface ISourceTableValidationItem {
+  baseId: string;
+  baseName: string;
+  tableId: string;
+  tableName: string;
+  isValid: boolean;
+  missingRequiredFields: string[];
+  matchedStageCount: number;
+}
+
+interface ISourceTableItem {
+  tableId: string;
+  tableName: string;
+  isValid: boolean;
+  missingRequiredFields: string[];
+  matchedStageCount: number;
+}
+
+interface ISourceBaseItem {
+  baseId: string;
+  baseName: string;
+  tables: ISourceTableItem[];
+}
+
+interface IInternalMonthlyOutputSummary {
+  targetTableId: string;
+  targetTableName: string;
+  selectedTableCount: number;
+  generatedRowCount: number;
+  sourceRecordCount: number;
+}
 
 export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputStatsDialogProps> = ({
   open,
   onOpenChange,
 }) => {
   const base = useBase();
-  const table = useTable();
-  const [destinationMode, setDestinationMode] = useState<DestinationMode>('newBaseInOtherSpace');
-  const [targetSpaceId, setTargetSpaceId] = useState<string>('');
-  const [targetBaseName, setTargetBaseName] = useState('');
-  const [targetTableName, setTargetTableName] = useState('');
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [sourceSpaceId, setSourceSpaceId] = useState<string>('');
+  const [sourceBases, setSourceBases] = useState<ISourceBaseItem[]>([]);
+  const [selectedTableKeys, setSelectedTableKeys] = useState<string[]>([]);
+  const [isLoadingSources, setIsLoadingSources] = useState(false);
+
+  const loadSourceTables = async (nextSourceSpaceId: string) => {
+    if (!base.id || !nextSourceSpaceId) {
+      setSourceBases([]);
+      setSelectedTableKeys([]);
+      return;
+    }
+
+    setIsLoadingSources(true);
+    try {
+      const { data: bases } = await getBaseList({ spaceId: nextSourceSpaceId });
+      const tablesByBase = await Promise.all(
+        bases.map(async (item) => ({
+          baseId: item.id,
+          baseName: item.name,
+          tables: (await getTableList(item.id)).data,
+        }))
+      );
+
+      const validationPayload = tablesByBase.flatMap((item) =>
+        item.tables.map((tableItem) => ({
+          baseId: item.baseId,
+          tableId: tableItem.id,
+        }))
+      );
+      const validationMap = new Map<string, ISourceTableValidationItem>();
+
+      if (validationPayload.length > 0) {
+        const { data } = await axios.post<ISourceTableValidationItem[]>(
+          `/stats/${base.id}/internal-monthly-output/validate-sources`,
+          {
+            sourceSpaceId: nextSourceSpaceId,
+            sourceTables: validationPayload,
+          }
+        );
+        data.forEach((item) => {
+          validationMap.set(`${item.baseId}:${item.tableId}`, item);
+        });
+      }
+
+      setSourceBases(
+        tablesByBase.map((item) => ({
+          baseId: item.baseId,
+          baseName: item.baseName,
+          tables: item.tables.map((tableItem) => {
+            const validation = validationMap.get(`${item.baseId}:${tableItem.id}`);
+            return {
+              tableId: tableItem.id,
+              tableName: tableItem.name,
+              isValid: validation?.isValid ?? false,
+              missingRequiredFields: validation?.missingRequiredFields ?? ['校验结果不可用'],
+              matchedStageCount: validation?.matchedStageCount ?? 0,
+            };
+          }),
+        }))
+      );
+      setSelectedTableKeys([]);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : '未知错误';
+      toast.error(`加载来源表失败：${message}`);
+      setSourceBases([]);
+      setSelectedTableKeys([]);
+    } finally {
+      setIsLoadingSources(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) {
       return;
     }
 
-    setDestinationMode('newBaseInOtherSpace');
-    setTargetSpaceId('');
-    setTargetBaseName(`${table?.name ?? '当前表'}统计分析`);
-    setTargetTableName('内部月产量统计');
-  }, [open, table?.name]);
+    setSourceSpaceId(base.spaceId);
+  }, [base.spaceId, open]);
+
+  useEffect(() => {
+    if (!open || !sourceSpaceId) {
+      return;
+    }
+
+    void loadSourceTables(sourceSpaceId);
+  }, [open, sourceSpaceId]);
+
+  const selectedSourceTables = useMemo(() => {
+    const selected = new Set(selectedTableKeys);
+    return sourceBases.flatMap((baseItem) =>
+      baseItem.tables
+        .filter((tableItem) => selected.has(`${baseItem.baseId}:${tableItem.tableId}`))
+        .map((tableItem) => ({
+          baseId: baseItem.baseId,
+          tableId: tableItem.tableId,
+        }))
+    );
+  }, [selectedTableKeys, sourceBases]);
+
+  const validTableCount = useMemo(
+    () => sourceBases.reduce((count, item) => count + item.tables.filter((tableItem) => tableItem.isValid).length, 0),
+    [sourceBases]
+  );
+
+  const invalidTableCount = useMemo(
+    () => sourceBases.reduce((count, item) => count + item.tables.filter((tableItem) => !tableItem.isValid).length, 0),
+    [sourceBases]
+  );
+
+  const { mutate: generateStats, isPending: isGenerating } = useMutation({
+    mutationFn: async () => {
+      if (!base.id) {
+        throw new Error('当前数据库上下文不完整');
+      }
+      if (!sourceSpaceId) {
+        throw new Error('请选择来源空间');
+      }
+      if (!selectedSourceTables.length) {
+        throw new Error('请至少选择一张符合模板的来源表');
+      }
+
+      const { data } = await axios.post<IInternalMonthlyOutputSummary>(
+        `/stats/${base.id}/internal-monthly-output`,
+        {
+          sourceSpaceId,
+          sourceTables: selectedSourceTables,
+        }
+      );
+      return data;
+    },
+    onSuccess: async (data) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ReactQueryKeys.base(base.id) }),
+        queryClient.invalidateQueries({ queryKey: ReactQueryKeys.baseNodeTree(base.id) }),
+      ]);
+      toast.success(
+        `统计生成完成：写入 ${data.targetTableName}，共 ${data.generatedRowCount} 行，来自 ${data.selectedTableCount} 张表 / ${data.sourceRecordCount} 条源记录`
+      );
+      onOpenChange(false);
+      await router.push(`/base/${base.id}/table/${data.targetTableId}`);
+    },
+    onError: (error: unknown) => {
+      const message = error instanceof Error ? error.message : '未知错误';
+      toast.error(`统计生成失败：${message}`);
+    },
+  });
+
+  const toggleTable = (baseId: string, tableId: string, checked: boolean) => {
+    const key = `${baseId}:${tableId}`;
+    setSelectedTableKeys((prev) => {
+      const next = new Set(prev);
+      if (checked) {
+        next.add(key);
+      } else {
+        next.delete(key);
+      }
+      return [...next];
+    });
+  };
+
+  const toggleBase = (baseItem: ISourceBaseItem, checked: boolean) => {
+    const validKeys = baseItem.tables
+      .filter((tableItem) => tableItem.isValid)
+      .map((tableItem) => `${baseItem.baseId}:${tableItem.tableId}`);
+    setSelectedTableKeys((prev) => {
+      const next = new Set(prev);
+      validKeys.forEach((key) => {
+        if (checked) {
+          next.add(key);
+        } else {
+          next.delete(key);
+        }
+      });
+      return [...next];
+    });
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>内部月产量统计</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4">
-          <Alert className="border-amber-200 bg-amber-50/80 text-amber-950">
-            <AlertCircle className="size-4" />
+          <Alert>
             <AlertDescription className="space-y-2 text-sm leading-6">
-              <p>当前阶段仅完成统计入口和配置骨架，尚未实现取数、聚合计算与结果写入。</p>
-              <p>推荐先新建到其他空间中的独立统计库，避免当前数据库的编辑者直接看到统计分析表。</p>
+              <p>将选中的制片模板表按“月份 / 项目 / 数据库 / 表格 / 人员 / 工序”汇总，并自动在当前数据库中新建统计表。</p>
+              <p>只有符合默认制片模板签名的来源表才允许勾选生成，生成成功后会自动跳转到新表。</p>
             </AlertDescription>
           </Alert>
 
           <div className="grid gap-3 rounded-lg border p-4">
-            <div className="text-sm font-medium">来源</div>
+            <div className="text-sm font-medium">目标位置</div>
             <div className="grid gap-3 md:grid-cols-2">
               <div className="rounded-md bg-muted/50 p-3">
                 <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
@@ -63,97 +267,119 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
               <div className="rounded-md bg-muted/50 p-3">
                 <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
                   <Table2 className="size-4" />
-                  当前表格
+                  新建表名称
                 </div>
-                <div className="truncate text-sm">{table?.name ?? '未识别当前表格'}</div>
+                <div className="truncate text-sm">内部月产量统计</div>
               </div>
             </div>
           </div>
 
           <div className="grid gap-3 rounded-lg border p-4">
-            <div className="text-sm font-medium">目标位置</div>
-            <RadioGroup
-              value={destinationMode}
-              onValueChange={(value) => setDestinationMode(value as DestinationMode)}
-              className="grid gap-3"
-            >
-              <Label
-                htmlFor="stats-destination-new-base"
-                className="flex cursor-pointer items-start gap-3 rounded-md border p-3"
-              >
-                <RadioGroupItem
-                  value="newBaseInOtherSpace"
-                  id="stats-destination-new-base"
-                  className="mt-1"
-                />
-                <div className="space-y-1">
-                  <div className="text-sm font-medium">新建到其他空间</div>
-                  <div className="text-xs leading-5 text-muted-foreground">
-                    推荐。统计分析和业务库分离，后续更容易单独授权和控制可见性。
-                  </div>
-                </div>
-              </Label>
-
-              <Label
-                htmlFor="stats-destination-existing-base"
-                className="flex cursor-not-allowed items-start gap-3 rounded-md border border-dashed p-3 opacity-60"
-              >
-                <RadioGroupItem
-                  value="existingBase"
-                  id="stats-destination-existing-base"
-                  className="mt-1"
-                  disabled
-                />
-                <div className="space-y-1">
-                  <div className="text-sm font-medium">写入其他数据库</div>
-                  <div className="text-xs leading-5 text-muted-foreground">
-                    当前未开放。需要进一步确认目标库字段结构、节点插入位置和协作者可见性策略。
-                  </div>
-                </div>
-              </Label>
-            </RadioGroup>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="grid gap-2">
-                <Label>目标空间</Label>
-                <EditableSpaceSelect
-                  spaceId={base.spaceId}
-                  value={targetSpaceId || null}
-                  onChange={setTargetSpaceId}
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="stats-target-base-name">统计库名称</Label>
-                <div className="relative">
-                  <Database className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    id="stats-target-base-name"
-                    className="pl-9"
-                    value={targetBaseName}
-                    onChange={(e) => setTargetBaseName(e.target.value)}
-                    placeholder="请输入统计库名称"
-                  />
-                </div>
+            <div className="flex items-center justify-between gap-3">
+              <div className="text-sm font-medium">来源空间与表格</div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline">有效 {validTableCount}</Badge>
+                <Badge variant="outline">无效 {invalidTableCount}</Badge>
+                <Badge variant="outline">已选 {selectedSourceTables.length}</Badge>
               </div>
             </div>
 
-            <div className="grid gap-2">
-              <Label htmlFor="stats-target-table-name">统计表名称</Label>
-              <Input
-                id="stats-target-table-name"
-                value={targetTableName}
-                onChange={(e) => setTargetTableName(e.target.value)}
-                placeholder="请输入统计表名称"
+            <div className="grid gap-2 md:max-w-sm">
+              <Label>来源空间</Label>
+              <EditableSpaceSelect
+                spaceId={base.spaceId}
+                value={sourceSpaceId || null}
+                onChange={(value) => setSourceSpaceId(value ?? '')}
               />
             </div>
-          </div>
 
-          <div className="grid gap-3 rounded-lg border p-4">
-            <div className="text-sm font-medium">后续实现建议</div>
-            <div className="space-y-2 text-sm leading-6 text-muted-foreground">
-              <p>不同统计项对应不同取数逻辑，建议用“统计适配器注册表”承载读取、聚合、建表和写入步骤。</p>
-              <p>Creator 可配置项建议只开放筛选条件、目标时间范围、统计维度和命名规则，不建议直接开放任意公式模板。</p>
-            </div>
+            <ScrollArea className="h-[360px] rounded-md border">
+              <div className="space-y-3 p-3">
+                {isLoadingSources && (
+                  <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+                    正在加载数据库和表格...
+                  </div>
+                )}
+
+                {!isLoadingSources && sourceBases.length === 0 && (
+                  <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+                    当前空间下没有可用数据库或表格。
+                  </div>
+                )}
+
+                {!isLoadingSources &&
+                  sourceBases.map((baseItem) => {
+                    const validTables = baseItem.tables.filter((tableItem) => tableItem.isValid);
+                    const selectedCount = validTables.filter((tableItem) =>
+                      selectedTableKeys.includes(`${baseItem.baseId}:${tableItem.tableId}`)
+                    ).length;
+                    const baseChecked =
+                      validTables.length > 0 && selectedCount === validTables.length
+                        ? true
+                        : selectedCount > 0
+                          ? 'indeterminate'
+                          : false;
+
+                    return (
+                      <div key={baseItem.baseId} className="rounded-md border">
+                        <div className="flex items-center justify-between gap-3 border-b bg-muted/30 px-3 py-2">
+                          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+                            <Checkbox
+                              checked={baseChecked}
+                              disabled={validTables.length === 0}
+                              onCheckedChange={(checked) => toggleBase(baseItem, checked === true)}
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate text-sm font-medium">{baseItem.baseName}</div>
+                              <div className="text-xs text-muted-foreground">
+                                共 {baseItem.tables.length} 张表，可选 {validTables.length} 张
+                              </div>
+                            </div>
+                          </label>
+                        </div>
+
+                        <div className="space-y-2 p-3">
+                          {baseItem.tables.map((tableItem) => {
+                            const tableKey = `${baseItem.baseId}:${tableItem.tableId}`;
+                            return (
+                              <label
+                                key={tableItem.tableId}
+                                className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 ${
+                                  tableItem.isValid ? 'bg-background' : 'bg-muted/20 opacity-70'
+                                }`}
+                              >
+                                <Checkbox
+                                  checked={selectedTableKeys.includes(tableKey)}
+                                  disabled={!tableItem.isValid}
+                                  onCheckedChange={(checked) =>
+                                    toggleTable(baseItem.baseId, tableItem.tableId, checked === true)
+                                  }
+                                />
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="truncate text-sm font-medium">{tableItem.tableName}</span>
+                                    <Badge variant={tableItem.isValid ? 'default' : 'secondary'}>
+                                      {tableItem.isValid ? '符合模板' : '不符合模板'}
+                                    </Badge>
+                                    {tableItem.isValid && (
+                                      <Badge variant="outline">工序 {tableItem.matchedStageCount}</Badge>
+                                    )}
+                                  </div>
+                                  {!tableItem.isValid && tableItem.missingRequiredFields.length > 0 && (
+                                    <div className="text-xs leading-5 text-muted-foreground">
+                                      缺少：{tableItem.missingRequiredFields.join('、')}
+                                    </div>
+                                  )}
+                                </div>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </ScrollArea>
           </div>
         </div>
 
@@ -161,7 +387,12 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             关闭
           </Button>
-          <Button disabled>生成统计表（待实现）</Button>
+          <Button
+            disabled={isLoadingSources || isGenerating || selectedSourceTables.length === 0}
+            onClick={() => generateStats()}
+          >
+            {isGenerating ? '生成中...' : '生成到当前表'}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
