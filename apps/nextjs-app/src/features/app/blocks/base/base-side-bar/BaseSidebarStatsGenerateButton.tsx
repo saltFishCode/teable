@@ -12,10 +12,12 @@ import {
 import { Button } from '@teable/ui-lib/shadcn/ui/button';
 import { useState } from 'react';
 import { InternalMonthlyOutputStatsDialog } from '../../view/tool-bar/components/InternalMonthlyOutputStatsDialog';
+import { ProductionBillingStatsDialog } from '../../view/tool-bar/components/ProductionBillingStatsDialog';
 
 export const BaseSidebarStatsGenerateButton: React.FC = () => {
   const base = useBase();
   const [monthlyOutputOpen, setMonthlyOutputOpen] = useState(false);
+  const [billingOpen, setBillingOpen] = useState(false);
 
   if (![Role.Owner, Role.Creator].includes(base.role)) {
     return null;
@@ -25,7 +27,11 @@ export const BaseSidebarStatsGenerateButton: React.FC = () => {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="xs" className="my-[2px] w-full justify-start text-sm font-normal">
+          <Button
+            variant="ghost"
+            size="xs"
+            className="my-[2px] w-full justify-start text-sm font-normal"
+          >
             <BarChart2 className="size-4 shrink-0" />
             <p className="truncate">统计生成</p>
             <div className="grow basis-0" />
@@ -39,6 +45,9 @@ export const BaseSidebarStatsGenerateButton: React.FC = () => {
           <DropdownMenuItem className="cursor-pointer" onClick={() => setMonthlyOutputOpen(true)}>
             内部产量统计
           </DropdownMenuItem>
+          <DropdownMenuItem className="cursor-pointer" onClick={() => setBillingOpen(true)}>
+            请款表
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
@@ -46,6 +55,8 @@ export const BaseSidebarStatsGenerateButton: React.FC = () => {
         open={monthlyOutputOpen}
         onOpenChange={setMonthlyOutputOpen}
       />
+
+      <ProductionBillingStatsDialog open={billingOpen} onOpenChange={setBillingOpen} />
     </>
   );
 };

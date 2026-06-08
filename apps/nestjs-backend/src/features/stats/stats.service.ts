@@ -60,6 +60,14 @@ export interface IInternalMonthlyOutputSummary {
   sourceRecordCount: number;
 }
 
+export interface IProductionBillingSummary {
+  targetTableId: string;
+  targetTableName: string;
+  selectedTableCount: number;
+  generatedRowCount: number;
+  sourceRecordCount: number;
+}
+
 // 一镜头一行的请款明细。动画/着色张数对同镜头多行（多人员分摊）求和，shot 级属性取首个非空。
 interface IBillingRow {
   shotNo: string;
@@ -123,12 +131,25 @@ const MONTHLY_OUTPUT_RECORD_COUNT_FIELD_NAME = '记录数';
 const MONTHLY_OUTPUT_REQUIRED_BASE_FIELDS = ['项目名', '下发日期', '镜头号'];
 const MONTHLY_OUTPUT_STAGE_DEFINITIONS: IMonthlyOutputStageDefinition[] = [
   { stageName: '一原', personFieldName: '一原人员', pieceworkFieldName: '一原个人计件' },
-  { stageName: '一原作监', personFieldName: '一原作监人员', pieceworkFieldName: '一原作监个人计件' },
+  {
+    stageName: '一原作监',
+    personFieldName: '一原作监人员',
+    pieceworkFieldName: '一原作监个人计件',
+  },
   { stageName: '二原', personFieldName: '二原人员', pieceworkFieldName: '二原个人计件' },
-  { stageName: '二原作监', personFieldName: '二原作监人员', pieceworkFieldName: '二原作监个人计件' },
+  {
+    stageName: '二原作监',
+    personFieldName: '二原作监人员',
+    pieceworkFieldName: '二原作监个人计件',
+  },
   { stageName: '动画', personFieldName: '动画人员', pieceworkFieldName: '动画个人计件' },
   { stageName: '上色', personFieldName: '上色人员', pieceworkFieldName: '上色个人计件' },
 ];
+// 「请款表」从制片模板取数用的列名：取的是卡数/张数，与内部产量统计取的「人员/个人计件」不同。
+// 二原卡数 → 2原卡数、动画张数 → 动画张数、上色张数 → 着色张数；集数/各单价/备注源表没有，留空。
+const PRODUCTION_BILLING_SOURCE_CUT_COUNT_FIELD_NAME = '二原卡数';
+const PRODUCTION_BILLING_SOURCE_ANIM_COUNT_FIELD_NAME = '动画张数';
+const PRODUCTION_BILLING_SOURCE_COLOR_COUNT_FIELD_NAME = '上色张数';
 const MONTHLY_OUTPUT_TABLE_FIELDS: IFieldRo[] = [
   {
     name: MONTHLY_OUTPUT_PROJECT_FIELD_NAME,
@@ -247,7 +268,9 @@ export class StatsService {
     );
     const invalidSources = resolvedSources.filter((item) => !item.isValid);
     if (invalidSources.length > 0) {
-      const invalidNames = invalidSources.map((item) => `${item.baseName}/${item.tableName}`).join(', ');
+      const invalidNames = invalidSources
+        .map((item) => `${item.baseName}/${item.tableName}`)
+        .join(', ');
       throw new CustomHttpException(
         `存在不符合制片模板的来源表：${invalidNames}`,
         HttpErrorCode.BAD_REQUEST
@@ -287,11 +310,91 @@ export class StatsService {
       views: DEFAULT_VIEWS,
       records: [],
     });
-    await this.applyInternalMonthlyOutputDefaultGrouping(targetTable.id, targetTable.defaultViewId, targetTable.fields);
+    await this.applyInternalMonthlyOutputDefaultGrouping(
+      targetTable.id,
+      targetTable.defaultViewId,
+      targetTable.fields
+    );
     await this.replaceInternalMonthlyOutputRecords(targetTable.id, rows);
 
     this.logger.log(
       `Generated internal monthly output stats for table ${targetTable.id} from ${resolvedSources.length} source tables`
+    );
+
+    return {
+      targetTableId: targetTable.id,
+      targetTableName: targetTable.name,
+      selectedTableCount: resolvedSources.length,
+      generatedRowCount: rows.length,
+      sourceRecordCount,
+    };
+  }
+
+  // 从内部产量统计同一套来源（制片模板源表）按镜头明细生成独立「请款表」。校验/日期筛选与内部产量
+  // 统计一致；与 generateBilling 不同：来源是多表（非单张制品镜头表），且「始终新建」、不查找/不覆盖。
+  async generateProductionBilling(
+    baseId: string,
+    input: {
+      sourceSpaceId: string;
+      sourceTables: IMonthlyOutputSourceTableRo[];
+      targetTableName: string;
+      dateFieldName?: string;
+      dateFrom?: string;
+      dateTo?: string;
+    }
+  ): Promise<IProductionBillingSummary> {
+    const resolvedSources = await this.resolveInternalMonthlyOutputSources(
+      input.sourceSpaceId,
+      input.sourceTables
+    );
+    const invalidSources = resolvedSources.filter((item) => !item.isValid);
+    if (invalidSources.length > 0) {
+      const invalidNames = invalidSources
+        .map((item) => `${item.baseName}/${item.tableName}`)
+        .join(', ');
+      throw new CustomHttpException(
+        `存在不符合制片模板的来源表：${invalidNames}`,
+        HttpErrorCode.VALIDATION_ERROR
+      );
+    }
+
+    const dateFilter = this.normalizeInternalMonthlyOutputDateFilter(
+      input.dateFieldName,
+      input.dateFrom,
+      input.dateTo
+    );
+    if (dateFilter) {
+      const incompatibleSources = resolvedSources.filter(
+        (item) => !item.availableDateFields.includes(dateFilter.fieldName)
+      );
+      if (incompatibleSources.length > 0) {
+        const invalidNames = incompatibleSources
+          .map((item) => `${item.baseName}/${item.tableName}`)
+          .join(', ');
+        throw new CustomHttpException(
+          `所选日期字段不适用于以下来源表：${invalidNames}`,
+          HttpErrorCode.VALIDATION_ERROR
+        );
+      }
+    }
+
+    const { rows, sourceRecordCount } = await this.collectProductionBillingRows(
+      resolvedSources,
+      dateFilter
+    );
+
+    // 「始终新建」：直接建一张新请款表。合计金额是公式列、要引用本表数字列 id，先建基础列再补公式列。
+    const targetTable = await this.tableOpenApiService.createTable(baseId, {
+      name: input.targetTableName,
+      fields: buildBillingBaseFields(),
+      views: DEFAULT_VIEWS,
+      records: [],
+    });
+    await this.ensureTotalFormulaField(targetTable.id);
+    await this.replaceBillingRecords(targetTable.id, rows);
+
+    this.logger.log(
+      `Generated production billing table ${targetTable.id} from ${resolvedSources.length} source tables`
     );
 
     return {
@@ -547,6 +650,52 @@ export class StatsService {
         a.stageName.localeCompare(b.stageName, 'zh-CN')
       );
     });
+
+    return { rows, sourceRecordCount };
+  }
+
+  // 「请款表」取数：每条符合模板的源记录映射成一行（1 镜头 1 行，不聚合/不展开）。
+  // 卡数/张数取自制片模板的「二原卡数 / 动画张数 / 上色张数」；集数、备注、各单价源表没有 → 留空。
+  // 跳过镜头号为空的占位行，避免生成空白请款行。按 项目名 → 镜头号 排序，输出稳定。
+  private async collectProductionBillingRows(
+    sources: IResolvedMonthlyOutputSource[],
+    dateFilter?: IInternalMonthlyOutputDateFilter
+  ): Promise<{ rows: IBillingRow[]; sourceRecordCount: number }> {
+    const rows: IBillingRow[] = [];
+    let sourceRecordCount = 0;
+
+    for (const source of sources) {
+      const records = await this.readAllRecords(source.tableId);
+      sourceRecordCount += records.length;
+
+      for (const record of records) {
+        const fields = record.fields;
+        if (!this.matchInternalMonthlyOutputDateFilter(fields, dateFilter)) {
+          continue;
+        }
+
+        const shotNo = this.toText(fields[SHOT_NO_FIELD_NAME]);
+        if (!shotNo) {
+          continue;
+        }
+
+        rows.push({
+          shotNo,
+          project: this.toText(fields[PROJECT_FIELD_NAME]),
+          dispatchDate: this.toText(fields[DISPATCH_DATE_FIELD_NAME]),
+          episode: '',
+          cutCount: this.toNumber(fields[PRODUCTION_BILLING_SOURCE_CUT_COUNT_FIELD_NAME]),
+          animCount: this.toNumber(fields[PRODUCTION_BILLING_SOURCE_ANIM_COUNT_FIELD_NAME]),
+          colorCount: this.toNumber(fields[PRODUCTION_BILLING_SOURCE_COLOR_COUNT_FIELD_NAME]),
+          remark: '',
+        });
+      }
+    }
+
+    rows.sort(
+      (a, b) =>
+        a.project.localeCompare(b.project, 'zh-CN') || a.shotNo.localeCompare(b.shotNo, 'zh-CN')
+    );
 
     return { rows, sourceRecordCount };
   }

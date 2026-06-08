@@ -8,6 +8,7 @@ import type {
   IBillingSummary,
   IInternalMonthlyOutputSummary,
   IMonthlyOutputSourceValidationItem,
+  IProductionBillingSummary,
 } from './stats.service';
 import { StatsService } from './stats.service';
 
@@ -69,5 +70,32 @@ export class StatsController {
     generateRo: IGenerateInternalMonthlyOutputRo
   ): Promise<IInternalMonthlyOutputSummary> {
     return this.statsService.generateInternalMonthlyOutput(baseId, generateRo);
+  }
+
+  // 请款表：来源/校验与内部产量统计同一套，故复用同样的请求 schema 与校验方法。
+  @Post(':baseId/production-billing/validate-sources')
+  @Permissions('base|table_import')
+  @TokenAccess()
+  async validateProductionBillingSources(
+    @Param('baseId') baseId: string,
+    @Body(new ZodValidationPipe(validateMonthlyOutputSourcesRoSchema))
+    validateRo: IValidateMonthlyOutputSourcesRo
+  ): Promise<IMonthlyOutputSourceValidationItem[]> {
+    return this.statsService.validateInternalMonthlyOutputSources(
+      baseId,
+      validateRo.sourceSpaceId,
+      validateRo.sourceTables
+    );
+  }
+
+  @Post(':baseId/production-billing')
+  @Permissions('base|table_import')
+  @TokenAccess()
+  async generateProductionBilling(
+    @Param('baseId') baseId: string,
+    @Body(new ZodValidationPipe(generateInternalMonthlyOutputRoSchema))
+    generateRo: IGenerateInternalMonthlyOutputRo
+  ): Promise<IProductionBillingSummary> {
+    return this.statsService.generateProductionBilling(baseId, generateRo);
   }
 }
