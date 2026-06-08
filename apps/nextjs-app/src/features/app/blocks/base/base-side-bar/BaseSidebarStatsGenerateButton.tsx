@@ -37,7 +37,7 @@ export const BaseSidebarStatsGenerateButton: React.FC = () => {
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuItem className="cursor-pointer" onClick={() => setMonthlyOutputOpen(true)}>
-            内部月产量统计
+            内部产量统计
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

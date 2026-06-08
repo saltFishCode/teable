@@ -1,16 +1,32 @@
 import { useMutation } from '@tanstack/react-query';
-import { Database, Table2 } from '@teable/icons';
-import { axios, getBaseList, getSpaceList, getTableList } from '@teable/openapi';
+import { Calendar as CalendarIcon, ChevronRight, Table2 } from '@teable/icons';
+import { axios, BaseNodeResourceType, getBaseList, getBaseNodeTree, getSpaceList, getTableList } from '@teable/openapi';
+import { AppContext } from '@teable/sdk/context';
 import { ReactQueryKeys } from '@teable/sdk/config';
 import { useBase } from '@teable/sdk';
-import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@teable/ui-lib';
+import {
+  Button,
+  cn,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@teable/ui-lib';
 import {
   Alert,
   AlertDescription,
   Badge,
+  Calendar as DatePicker,
   Checkbox,
   Input,
   Label,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   ScrollArea,
   Select,
   SelectContent,
@@ -19,10 +35,12 @@ import {
   SelectValue,
 } from '@teable/ui-lib/shadcn';
 import { toast } from '@teable/ui-lib/shadcn/ui/sonner';
-import { useEffect, useMemo, useState } from 'react';
+import { format } from 'date-fns';
+import { enUS, zhCN, ja, ru, fr } from 'date-fns/locale';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/router';
-import { EditableSpaceSelect } from '@/features/app/blocks/space/component/EditableSpaceSelect';
+import { SINGLE_TABLE_TEMPLATE_FOLDER_NAME } from '@/features/app/blocks/base/base-side-bar/singleTableTemplate';
 
 interface IInternalMonthlyOutputStatsDialogProps {
   open: boolean;
@@ -37,6 +55,7 @@ interface ISourceTableValidationItem {
   isValid: boolean;
   missingRequiredFields: string[];
   matchedStageCount: number;
+  availableDateFields: string[];
 }
 
 interface ISourceTableItem {
@@ -45,6 +64,8 @@ interface ISourceTableItem {
   isValid: boolean;
   missingRequiredFields: string[];
   matchedStageCount: number;
+  availableDateFields: string[];
+  isSingleTableTemplate: boolean;
 }
 
 interface ISourceBaseItem {
@@ -71,21 +92,36 @@ interface IBaseItem {
   name: string;
 }
 
+const NO_DATE_FILTER_VALUE = '__no_date_filter__';
+const DATE_PICKER_LOCAL_MAP = {
+  zh: zhCN,
+  en: enUS,
+  ja: ja,
+  ru: ru,
+  fr: fr,
+};
+
 export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputStatsDialogProps> = ({
   open,
   onOpenChange,
 }) => {
   const base = useBase();
+  const { lang = 'en' } = useContext(AppContext);
   const router = useRouter();
   const queryClient = useQueryClient();
   const [sourceSpaceId, setSourceSpaceId] = useState<string>('');
   const [targetSpaceId, setTargetSpaceId] = useState<string>('');
   const [targetBaseId, setTargetBaseId] = useState<string>('');
-  const [targetTableName, setTargetTableName] = useState('内部月产量统计');
+  const [targetTableName, setTargetTableName] = useState('内部产量统计');
   const [availableSpaces, setAvailableSpaces] = useState<ISpaceItem[]>([]);
   const [targetBases, setTargetBases] = useState<IBaseItem[]>([]);
   const [sourceBases, setSourceBases] = useState<ISourceBaseItem[]>([]);
   const [selectedTableKeys, setSelectedTableKeys] = useState<string[]>([]);
+  const [expandedBaseMap, setExpandedBaseMap] = useState<Record<string, boolean>>({});
+  const [showSingleTableTemplates, setShowSingleTableTemplates] = useState(false);
+  const [dateFieldName, setDateFieldName] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [isLoadingSources, setIsLoadingSources] = useState(false);
   const [isLoadingTargetBases, setIsLoadingTargetBases] = useState(false);
 
@@ -100,11 +136,33 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
     try {
       const { data: bases } = await getBaseList({ spaceId: nextSourceSpaceId });
       const tablesByBase = await Promise.all(
-        bases.map(async (item) => ({
-          baseId: item.id,
-          baseName: item.name,
-          tables: (await getTableList(item.id)).data,
-        }))
+        bases.map(async (item) => {
+          const [tableList, nodeTree] = await Promise.all([
+            getTableList(item.id),
+            getBaseNodeTree(item.id).catch(() => undefined),
+          ]);
+          const templateFolderId = nodeTree?.data.nodes.find(
+            (node) =>
+              node.resourceType === BaseNodeResourceType.Folder &&
+              node.parentId == null &&
+              node.resourceMeta.name === SINGLE_TABLE_TEMPLATE_FOLDER_NAME
+          )?.id;
+          const templateTableIds = new Set(
+            nodeTree?.data.nodes
+              .filter(
+                (node) =>
+                  node.resourceType === BaseNodeResourceType.Table && node.parentId === templateFolderId
+              )
+              .map((node) => node.resourceId) ?? []
+          );
+
+          return {
+            baseId: item.id,
+            baseName: item.name,
+            tables: tableList.data,
+            templateTableIds,
+          };
+        })
       );
 
       const validationPayload = tablesByBase.flatMap((item) =>
@@ -140,15 +198,21 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
               isValid: validation?.isValid ?? false,
               missingRequiredFields: validation?.missingRequiredFields ?? ['校验结果不可用'],
               matchedStageCount: validation?.matchedStageCount ?? 0,
+              availableDateFields: validation?.availableDateFields ?? [],
+              isSingleTableTemplate: item.templateTableIds.has(tableItem.id),
             };
           }),
         }))
+      );
+      setExpandedBaseMap(
+        Object.fromEntries(tablesByBase.map((item, index) => [item.baseId, index === 0]))
       );
       setSelectedTableKeys([]);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : '未知错误';
       toast.error(`加载来源表失败：${message}`);
       setSourceBases([]);
+      setExpandedBaseMap({});
       setSelectedTableKeys([]);
     } finally {
       setIsLoadingSources(false);
@@ -190,7 +254,11 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
     setSourceSpaceId(base.spaceId);
     setTargetSpaceId(base.spaceId);
     setTargetBaseId(base.id);
-    setTargetTableName('内部月产量统计');
+    setTargetTableName('内部产量统计');
+    setDateFieldName('');
+    setDateFrom('');
+    setDateTo('');
+    setShowSingleTableTemplates(false);
     void getSpaceList()
       .then((res) => setAvailableSpaces(res.data))
       .catch(() => setAvailableSpaces([]));
@@ -224,15 +292,90 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
     );
   }, [selectedTableKeys, sourceBases]);
 
+  const selectedSourceTableDetails = useMemo(() => {
+    const selected = new Set(selectedTableKeys);
+    return sourceBases.flatMap((baseItem) =>
+      baseItem.tables
+        .filter((tableItem) => selected.has(`${baseItem.baseId}:${tableItem.tableId}`))
+        .map((tableItem) => ({
+          baseId: baseItem.baseId,
+          baseName: baseItem.baseName,
+          ...tableItem,
+        }))
+    );
+  }, [selectedTableKeys, sourceBases]);
+
+  const visibleSourceBases = useMemo(() => {
+    return sourceBases
+      .map((baseItem) => ({
+        ...baseItem,
+        tables: baseItem.tables.filter(
+          (tableItem) => showSingleTableTemplates || !tableItem.isSingleTableTemplate
+        ),
+      }))
+      .filter((baseItem) => baseItem.tables.length > 0);
+  }, [showSingleTableTemplates, sourceBases]);
+
+  const hiddenSingleTableTemplateCount = useMemo(() => {
+    if (showSingleTableTemplates) {
+      return 0;
+    }
+    return sourceBases.reduce(
+      (count, baseItem) => count + baseItem.tables.filter((tableItem) => tableItem.isSingleTableTemplate).length,
+      0
+    );
+  }, [showSingleTableTemplates, sourceBases]);
+
+  const selectedTargetSpace = useMemo(
+    () => availableSpaces.find((space) => space.id === targetSpaceId),
+    [availableSpaces, targetSpaceId]
+  );
+
   const validTableCount = useMemo(
-    () => sourceBases.reduce((count, item) => count + item.tables.filter((tableItem) => tableItem.isValid).length, 0),
-    [sourceBases]
+    () =>
+      visibleSourceBases.reduce(
+        (count, item) => count + item.tables.filter((tableItem) => tableItem.isValid).length,
+        0
+      ),
+    [visibleSourceBases]
   );
 
   const invalidTableCount = useMemo(
-    () => sourceBases.reduce((count, item) => count + item.tables.filter((tableItem) => !tableItem.isValid).length, 0),
-    [sourceBases]
+    () =>
+      visibleSourceBases.reduce(
+        (count, item) => count + item.tables.filter((tableItem) => !tableItem.isValid).length,
+        0
+      ),
+    [visibleSourceBases]
   );
+
+  const availableDateFieldOptions = useMemo(() => {
+    const candidateTables = selectedSourceTableDetails.length
+      ? selectedSourceTableDetails.filter((item) => item.isValid)
+      : visibleSourceBases.flatMap((baseItem) => baseItem.tables.filter((item) => item.isValid));
+    if (!candidateTables.length) {
+      return [];
+    }
+
+    return candidateTables.reduce<string[]>((commonFields, tableItem, index) => {
+      if (index === 0) {
+        return [...tableItem.availableDateFields];
+      }
+      return commonFields.filter((fieldName) => tableItem.availableDateFields.includes(fieldName));
+    }, []);
+  }, [selectedSourceTableDetails, visibleSourceBases]);
+
+  useEffect(() => {
+    setDateFieldName((prev) => {
+      if (prev && availableDateFieldOptions.includes(prev)) {
+        return prev;
+      }
+      if (availableDateFieldOptions.includes('下发日期')) {
+        return '下发日期';
+      }
+      return availableDateFieldOptions[0] ?? '';
+    });
+  }, [availableDateFieldOptions]);
 
   const { mutate: generateStats, isPending: isGenerating } = useMutation({
     mutationFn: async () => {
@@ -245,11 +388,17 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
       if (!targetBaseId) {
         throw new Error('请选择目标数据库');
       }
+      if (!selectedTargetSpace?.name?.startsWith('制片')) {
+        throw new Error('目标空间名称必须以“制片”开头');
+      }
       if (!selectedSourceTables.length) {
         throw new Error('请至少选择一张符合模板的来源表');
       }
       if (!targetTableName.trim()) {
         throw new Error('请输入新建表名称');
+      }
+      if (!dateFieldName && (dateFrom || dateTo)) {
+        throw new Error('请选择日期字段后再设置时间范围');
       }
 
       const { data } = await axios.post<IInternalMonthlyOutputSummary>(
@@ -258,6 +407,9 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
           sourceSpaceId,
           sourceTables: selectedSourceTables,
           targetTableName: targetTableName.trim(),
+          dateFieldName: dateFieldName || undefined,
+          dateFrom: dateFrom || undefined,
+          dateTo: dateTo || undefined,
         }
       );
       return data;
@@ -309,176 +461,344 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
     });
   };
 
+  const toggleBaseExpanded = (baseId: string, open: boolean) => {
+    setExpandedBaseMap((prev) => ({ ...prev, [baseId]: open }));
+  };
+
+  const handleDateFieldChange = (value: string) => {
+    if (value === NO_DATE_FILTER_VALUE) {
+      setDateFieldName('');
+      setDateFrom('');
+      setDateTo('');
+      return;
+    }
+    setDateFieldName(value);
+  };
+
+  const parsePickerDate = (value: string) => {
+    if (!value) {
+      return undefined;
+    }
+    return new Date(`${value}T00:00:00`);
+  };
+
+  const renderDatePickerButton = (
+    value: string,
+    placeholder: string,
+    onSelect: (value: string) => void
+  ) => {
+    const selectedDate = parsePickerDate(value);
+
+    return (
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button
+            variant="outline"
+            className="justify-start gap-2 bg-background text-left font-normal"
+            disabled={!dateFieldName}
+          >
+            <CalendarIcon className="size-4 shrink-0 text-muted-foreground" />
+            <span className={cn('truncate', !value && 'text-muted-foreground')}>
+              {selectedDate ? format(selectedDate, 'yyyy-MM-dd') : placeholder}
+            </span>
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-auto p-0" align="start">
+          <DatePicker
+            mode="single"
+            initialFocus
+            locale={DATE_PICKER_LOCAL_MAP[lang as keyof typeof DATE_PICKER_LOCAL_MAP]}
+            selected={selectedDate}
+            defaultMonth={selectedDate}
+            onSelect={(date) => onSelect(date ? format(date, 'yyyy-MM-dd') : '')}
+          />
+        </PopoverContent>
+      </Popover>
+    );
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-4xl">
+      <DialogContent className="flex max-h-[85vh] flex-col overflow-hidden sm:max-w-6xl">
         <DialogHeader>
-          <DialogTitle>内部月产量统计</DialogTitle>
+          <DialogTitle>内部产量统计</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
           <Alert>
             <AlertDescription className="space-y-2 text-sm leading-6">
-              <p>将选中的制片模板表按“项目 / 数据库 / 表格 / 人员 / 工序”汇总，并自动在目标数据库中新建统计表。</p>
-              <p>只有符合默认制片模板签名的来源表才允许勾选生成，生成成功后会自动跳转到新表。</p>
+              <p>将选中的符合制片模板要求的表按明细写入统计表，并默认启用“人员 / 工序”两级分组。</p>
+              {/* <p>生成后的“人员计件”列默认启用 `sum`，汇总交给分组完成；只有符合模板的来源表允许勾选。</p> */}
             </AlertDescription>
           </Alert>
 
-          <div className="grid gap-3 rounded-lg border p-4">
-            <div className="text-sm font-medium">目标位置</div>
-            <div className="grid gap-4 md:grid-cols-3">
-              <div className="grid gap-2">
-                <Label>目标空间</Label>
-                <Select value={targetSpaceId} onValueChange={setTargetSpaceId}>
-                  <SelectTrigger className="bg-background">
-                    <SelectValue placeholder="请选择目标空间" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {availableSpaces.map((space) => (
-                      <SelectItem key={space.id} value={space.id}>
-                        {space.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+          <div className="grid min-h-0 gap-4 lg:grid-cols-[minmax(300px,340px)_minmax(0,1fr)]">
+            <div className="flex min-h-0 flex-col gap-4">
+              <div className="grid gap-3 rounded-lg border p-4">
+                <div className="grid gap-2">
+                  <Label>目标空间</Label>
+                  <Select value={targetSpaceId} onValueChange={setTargetSpaceId}>
+                    <SelectTrigger className="bg-background">
+                      <SelectValue placeholder="请选择目标空间" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {availableSpaces.map((space) => (
+                        <SelectItem key={space.id} value={space.id}>
+                          {space.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {targetSpaceId && !selectedTargetSpace?.name?.startsWith('制片') && (
+                    <div className="text-xs text-destructive">仅允许生成到名称以“制片”开头的空间</div>
+                  )}
+                </div>
+                <div className="grid gap-2">
+                  <Label>目标数据库</Label>
+                  <Select value={targetBaseId} onValueChange={setTargetBaseId} disabled={isLoadingTargetBases}>
+                    <SelectTrigger className="bg-background">
+                      <SelectValue placeholder={isLoadingTargetBases ? '加载中...' : '请选择目标数据库'} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {targetBases.map((targetBase) => (
+                        <SelectItem key={targetBase.id} value={targetBase.id}>
+                          {targetBase.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="internal-monthly-output-target-table-name">新建表名称</Label>
+                  <div className="relative">
+                    <Table2 className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      id="internal-monthly-output-target-table-name"
+                      className="pl-9"
+                      value={targetTableName}
+                      onChange={(e) => setTargetTableName(e.target.value)}
+                      placeholder="请输入新建表名称"
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="grid gap-2">
-                <Label>目标数据库</Label>
-                <Select value={targetBaseId} onValueChange={setTargetBaseId} disabled={isLoadingTargetBases}>
-                  <SelectTrigger className="bg-background">
-                    <SelectValue placeholder={isLoadingTargetBases ? '加载中...' : '请选择目标数据库'} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {targetBases.map((targetBase) => (
-                      <SelectItem key={targetBase.id} value={targetBase.id}>
-                        {targetBase.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="internal-monthly-output-target-table-name">新建表名称</Label>
-                <div className="relative">
-                  <Table2 className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    id="internal-monthly-output-target-table-name"
-                    className="pl-9"
-                    value={targetTableName}
-                    onChange={(e) => setTargetTableName(e.target.value)}
-                    placeholder="请输入新建表名称"
-                  />
+
+              <div className="grid gap-3 rounded-lg border p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="text-sm font-medium">筛选日期</div>
+                </div>
+                <div className="grid gap-2">
+                  <Select
+                    value={dateFieldName || NO_DATE_FILTER_VALUE}
+                    onValueChange={handleDateFieldChange}
+                    disabled={availableDateFieldOptions.length === 0}
+                  >
+                    <SelectTrigger className="bg-background">
+                      <SelectValue
+                        placeholder={availableDateFieldOptions.length === 0 ? '无可用日期字段' : '请选择日期字段'}
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_DATE_FILTER_VALUE}>关闭筛选</SelectItem>
+                      {availableDateFieldOptions.map((fieldName) => (
+                        <SelectItem key={fieldName} value={fieldName}>
+                          {fieldName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-2">
+                  <Label>时间范围</Label>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {renderDatePickerButton(dateFrom, '开始日期', setDateFrom)}
+                    {renderDatePickerButton(dateTo, '结束日期', setDateTo)}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
 
-          <div className="grid gap-3 rounded-lg border p-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="text-sm font-medium">来源空间与表格</div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline">有效 {validTableCount}</Badge>
-                <Badge variant="outline">无效 {invalidTableCount}</Badge>
-                <Badge variant="outline">已选 {selectedSourceTables.length}</Badge>
+            <div className="flex min-h-0 flex-col gap-4 rounded-lg border p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-sm font-medium">来源数据库与表格</div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <span>仅来源当前空间</span>
+                  { (
+                    <>
+                      <span>
+                        {showSingleTableTemplates
+                          ? ''
+                          : `已隐藏 ${hiddenSingleTableTemplateCount} 张模板`}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        className="h-6 px-2 text-xs"
+                        onClick={() => setShowSingleTableTemplates((prev) => !prev)}
+                      >
+                        {showSingleTableTemplates ? '隐藏模板' : '显示模板'}
+                      </Button>
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
 
-            <div className="grid gap-2 md:max-w-sm">
-              <Label>来源空间</Label>
-              <EditableSpaceSelect
-                spaceId={base.spaceId}
-                value={sourceSpaceId || null}
-                onChange={(value) => setSourceSpaceId(value ?? '')}
-              />
-            </div>
+              {/* 预留未来跨空间来源选择
+              <div className="mb-3 grid gap-2">
+                <Label>来源空间</Label>
+                <EditableSpaceSelect
+                  spaceId={base.spaceId}
+                  value={sourceSpaceId || null}
+                  onChange={(value) => setSourceSpaceId(value ?? '')}
+                />
+              </div>
+              */}
 
-            <ScrollArea className="h-[360px] rounded-md border">
-              <div className="space-y-3 p-3">
-                {isLoadingSources && (
-                  <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-                    正在加载数据库和表格...
-                  </div>
-                )}
+              <ScrollArea className="min-h-0 flex-1 rounded-md border">
+                <div className="space-y-3 p-3">
+                  {isLoadingSources && (
+                    <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+                      正在加载数据库和表格...
+                    </div>
+                  )}
 
-                {!isLoadingSources && sourceBases.length === 0 && (
-                  <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-                    当前空间下没有可用数据库或表格。
-                  </div>
-                )}
+                  {!isLoadingSources && visibleSourceBases.length === 0 && (
+                    <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+                      当前空间下没有可用数据库或表格。
+                    </div>
+                  )}
 
-                {!isLoadingSources &&
-                  sourceBases.map((baseItem) => {
-                    const validTables = baseItem.tables.filter((tableItem) => tableItem.isValid);
-                    const selectedCount = validTables.filter((tableItem) =>
-                      selectedTableKeys.includes(`${baseItem.baseId}:${tableItem.tableId}`)
-                    ).length;
-                    const baseChecked =
-                      validTables.length > 0 && selectedCount === validTables.length
-                        ? true
-                        : selectedCount > 0
-                          ? 'indeterminate'
-                          : false;
+                  {!isLoadingSources &&
+                    visibleSourceBases.map((baseItem) => {
+                      const validTables = baseItem.tables.filter((tableItem) => tableItem.isValid);
+                      const selectedCount = validTables.filter((tableItem) =>
+                        selectedTableKeys.includes(`${baseItem.baseId}:${tableItem.tableId}`)
+                      ).length;
+                      const baseChecked =
+                        validTables.length > 0 && selectedCount === validTables.length
+                          ? true
+                          : selectedCount > 0
+                            ? 'indeterminate'
+                            : false;
 
-                    return (
-                      <div key={baseItem.baseId} className="rounded-md border">
-                        <div className="flex items-center justify-between gap-3 border-b bg-muted/30 px-3 py-2">
-                          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
-                            <Checkbox
-                              checked={baseChecked}
-                              disabled={validTables.length === 0}
-                              onCheckedChange={(checked) => toggleBase(baseItem, checked === true)}
-                            />
-                            <div className="min-w-0">
-                              <div className="truncate text-sm font-medium">{baseItem.baseName}</div>
-                              <div className="text-xs text-muted-foreground">
-                                共 {baseItem.tables.length} 张表，可选 {validTables.length} 张
-                              </div>
-                            </div>
-                          </label>
-                        </div>
-
-                        <div className="space-y-2 p-3">
-                          {baseItem.tables.map((tableItem) => {
-                            const tableKey = `${baseItem.baseId}:${tableItem.tableId}`;
-                            return (
-                              <label
-                                key={tableItem.tableId}
-                                className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 ${
-                                  tableItem.isValid ? 'bg-background' : 'bg-muted/20 opacity-70'
-                                }`}
-                              >
+                      return (
+                        <Collapsible
+                          key={baseItem.baseId}
+                          open={expandedBaseMap[baseItem.baseId] ?? false}
+                          onOpenChange={(open) => toggleBaseExpanded(baseItem.baseId, open)}
+                        >
+                          <div className="rounded-md border">
+                            <div className="flex items-center gap-2 border-b bg-muted/30 px-3 py-2">
+                              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
                                 <Checkbox
-                                  checked={selectedTableKeys.includes(tableKey)}
-                                  disabled={!tableItem.isValid}
-                                  onCheckedChange={(checked) =>
-                                    toggleTable(baseItem.baseId, tableItem.tableId, checked === true)
-                                  }
+                                  checked={baseChecked}
+                                  disabled={validTables.length === 0}
+                                  onCheckedChange={(checked) => toggleBase(baseItem, checked === true)}
                                 />
-                                <div className="min-w-0 flex-1 space-y-1">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="truncate text-sm font-medium">{tableItem.tableName}</span>
-                                    <Badge variant={tableItem.isValid ? 'default' : 'secondary'}>
-                                      {tableItem.isValid ? '符合模板' : '不符合模板'}
-                                    </Badge>
-                                    {tableItem.isValid && (
-                                      <Badge variant="outline">工序 {tableItem.matchedStageCount}</Badge>
-                                    )}
+                                <div className="min-w-0">
+                                  <div className="truncate text-sm font-medium">{baseItem.baseName}</div>
+                                  <div className="text-xs text-muted-foreground">
+                                    共 {baseItem.tables.length} 张表，可选 {validTables.length} 张
                                   </div>
-                                  {!tableItem.isValid && tableItem.missingRequiredFields.length > 0 && (
-                                    <div className="text-xs leading-5 text-muted-foreground">
-                                      缺少：{tableItem.missingRequiredFields.join('、')}
-                                    </div>
-                                  )}
                                 </div>
                               </label>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
+                              <CollapsibleTrigger asChild>
+                                <Button variant="ghost" size="xs" className="shrink-0 px-2">
+                                  <ChevronRight
+                                    className={cn(
+                                      'size-4 transition-transform',
+                                      expandedBaseMap[baseItem.baseId] ? 'rotate-90' : 'rotate-0'
+                                    )}
+                                  />
+                                </Button>
+                              </CollapsibleTrigger>
+                            </div>
+
+                            <CollapsibleContent className="space-y-2 p-3">
+                              {baseItem.tables.map((tableItem) => {
+                                const tableKey = `${baseItem.baseId}:${tableItem.tableId}`;
+                                return (
+                                  <label
+                                    key={tableItem.tableId}
+                                    className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 ${
+                                      tableItem.isValid ? 'bg-background' : 'bg-muted/20 opacity-70'
+                                    }`}
+                                  >
+                                    <Checkbox
+                                      checked={selectedTableKeys.includes(tableKey)}
+                                      disabled={!tableItem.isValid}
+                                      onCheckedChange={(checked) =>
+                                        toggleTable(baseItem.baseId, tableItem.tableId, checked === true)
+                                      }
+                                    />
+                                    <div className="min-w-0 flex-1 space-y-1">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="truncate text-sm font-medium">{tableItem.tableName}</span>
+                                        {tableItem.isSingleTableTemplate ? (
+                                          <Badge className="border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-50">
+                                            单表模板
+                                          </Badge>
+                                        ) : (
+                                          <Badge variant={tableItem.isValid ? 'default' : 'secondary'}>
+                                            {tableItem.isValid ? '符合模板' : '不符合模板'}
+                                          </Badge>
+                                        )}
+                                        {tableItem.isValid && (
+                                          <Badge variant="outline">工序 {tableItem.matchedStageCount}</Badge>
+                                        )}
+                                        {tableItem.availableDateFields.length > 0 && (
+                                          <Badge variant="outline">
+                                            日期字段 {tableItem.availableDateFields.length}
+                                          </Badge>
+                                        )}
+                                      </div>
+                                      {!tableItem.isValid && tableItem.missingRequiredFields.length > 0 && (
+                                        <div className="text-xs leading-5 text-muted-foreground">
+                                          缺少：{tableItem.missingRequiredFields.join('、')}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </label>
+                                );
+                              })}
+                            </CollapsibleContent>
+                          </div>
+                        </Collapsible>
+                      );
+                    })}
+                </div>
+              </ScrollArea>
+
+              <div className="flex min-h-0 flex-col gap-2 rounded-md border bg-muted/10 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="text-sm font-medium">已选中表</div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline">有效 {validTableCount}</Badge>
+                    <Badge variant="outline">无效 {invalidTableCount}</Badge>
+                    <Badge variant="outline">已选 {selectedSourceTables.length}</Badge>
+                  </div>
+                </div>
+                <ScrollArea className="max-h-28 rounded-md">
+                  {selectedSourceTableDetails.length === 0 ? (
+                    <div className="text-sm text-muted-foreground">尚未选择来源表。</div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {selectedSourceTableDetails.map((tableItem) => (
+                        <Badge
+                          key={`${tableItem.baseId}:${tableItem.tableId}`}
+                          variant="secondary"
+                          className="max-w-full gap-1 rounded-md px-2 py-1 text-xs"
+                        >
+                          <span className="truncate">{tableItem.baseName}</span>
+                          <span className="text-muted-foreground">/</span>
+                          <span className="truncate">{tableItem.tableName}</span>
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                </ScrollArea>
               </div>
-            </ScrollArea>
+            </div>
           </div>
         </div>
 

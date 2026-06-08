@@ -27,6 +27,7 @@ export const LoginPage = (props: {
   useAutoFavicon();
   const redirect = decodeURIComponent((router.query.redirect as string) || '');
   const signType = 'signin';
+  // const signType = router.pathname.endsWith('/signup') ? 'signup' : 'signin';
   const { passwordLoginDisabled } = useEnv();
   const disallowSignUp = useDisallowSignUp();
   const hasInvitationRedirect = useMemo(() => {
@@ -66,13 +67,18 @@ export const LoginPage = (props: {
                 <Link href={{ pathname: '/auth/login', query: { ...router.query } }} shallow>
                   <TabsTrigger value="signin">{t('auth:button.signin')}</TabsTrigger>
                 </Link>
+                {(!disallowSignUp || hasInvitationRedirect) && (
+                  <Link href={{ pathname: '/auth/signup', query: { ...router.query } }} shallow>
+                    <TabsTrigger value="signup">{t('auth:button.signup')}</TabsTrigger>
+                  </Link>
+                )}
               </TabsList>
             </Tabs> */}
           </div>
           <div className="relative w-80 py-[5em] lg:py-24">
             {!passwordLoginDisabled && (
               <SignForm
-                type="signin"
+                type={signType}
                 onSuccess={onSuccess}
                 title="本地登录"
                 submitText="本地登录"

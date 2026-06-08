@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { IFieldRo, IRecord } from '@teable/core';
-import { FieldKeyType, FieldType, HttpErrorCode } from '@teable/core';
+import { FieldKeyType, FieldType, HttpErrorCode, StatisticsFunc } from '@teable/core';
 import { CustomHttpException } from '../../custom.exception';
 import { FieldOpenApiService } from '../field/open-api/field-open-api.service';
 import { RecordOpenApiService } from '../record/open-api/record-open-api.service';
@@ -49,6 +49,7 @@ export interface IMonthlyOutputSourceValidationItem {
   isValid: boolean;
   missingRequiredFields: string[];
   matchedStageCount: number;
+  availableDateFields: string[];
 }
 
 export interface IInternalMonthlyOutputSummary {
@@ -85,6 +86,7 @@ interface IResolvedMonthlyOutputSource {
   isValid: boolean;
   missingRequiredFields: string[];
   matchedStages: IMonthlyOutputStageDefinition[];
+  availableDateFields: string[];
 }
 
 interface IInternalMonthlyOutputRow {
@@ -92,10 +94,17 @@ interface IInternalMonthlyOutputRow {
   sourceSpaceName: string;
   sourceBaseName: string;
   sourceTableName: string;
+  shotNo: string;
   personName: string;
   stageName: string;
-  pieceworkTotal: number;
+  pieceworkAmount: number;
   recordCount: number;
+}
+
+interface IInternalMonthlyOutputDateFilter {
+  fieldName: string;
+  from?: number;
+  to?: number;
 }
 
 const READ_PAGE_SIZE = 200;
@@ -106,9 +115,10 @@ const MONTHLY_OUTPUT_PROJECT_FIELD_NAME = '项目名';
 const MONTHLY_OUTPUT_SOURCE_SPACE_FIELD_NAME = '来源空间';
 const MONTHLY_OUTPUT_SOURCE_BASE_FIELD_NAME = '来源数据库';
 const MONTHLY_OUTPUT_SOURCE_TABLE_FIELD_NAME = '来源表';
+const MONTHLY_OUTPUT_SHOT_NO_FIELD_NAME = '镜头号';
 const MONTHLY_OUTPUT_PERSON_FIELD_NAME = '人员';
 const MONTHLY_OUTPUT_STAGE_FIELD_NAME = '工序';
-const MONTHLY_OUTPUT_TOTAL_FIELD_NAME = '计件汇总';
+const MONTHLY_OUTPUT_AMOUNT_FIELD_NAME = '人员计件';
 const MONTHLY_OUTPUT_RECORD_COUNT_FIELD_NAME = '记录数';
 const MONTHLY_OUTPUT_REQUIRED_BASE_FIELDS = ['项目名', '下发日期', '镜头号'];
 const MONTHLY_OUTPUT_STAGE_DEFINITIONS: IMonthlyOutputStageDefinition[] = [
@@ -137,6 +147,10 @@ const MONTHLY_OUTPUT_TABLE_FIELDS: IFieldRo[] = [
     type: FieldType.SingleLineText,
   },
   {
+    name: MONTHLY_OUTPUT_SHOT_NO_FIELD_NAME,
+    type: FieldType.SingleLineText,
+  },
+  {
     name: MONTHLY_OUTPUT_PERSON_FIELD_NAME,
     type: FieldType.SingleLineText,
   },
@@ -145,12 +159,12 @@ const MONTHLY_OUTPUT_TABLE_FIELDS: IFieldRo[] = [
     type: FieldType.SingleLineText,
   },
   {
-    name: MONTHLY_OUTPUT_TOTAL_FIELD_NAME,
+    name: MONTHLY_OUTPUT_AMOUNT_FIELD_NAME,
     type: FieldType.Number,
     options: {
       formatting: {
         type: 'decimal',
-        precision: 2,
+        precision: 0,
       },
     },
   },
@@ -212,6 +226,7 @@ export class StatsService {
       isValid: item.isValid,
       missingRequiredFields: item.missingRequiredFields,
       matchedStageCount: item.matchedStages.length,
+      availableDateFields: item.availableDateFields,
     }));
   }
 
@@ -221,6 +236,9 @@ export class StatsService {
       sourceSpaceId: string;
       sourceTables: IMonthlyOutputSourceTableRo[];
       targetTableName: string;
+      dateFieldName?: string;
+      dateFrom?: string;
+      dateTo?: string;
     }
   ): Promise<IInternalMonthlyOutputSummary> {
     const resolvedSources = await this.resolveInternalMonthlyOutputSources(
@@ -236,10 +254,31 @@ export class StatsService {
       );
     }
 
+    const dateFilter = this.normalizeInternalMonthlyOutputDateFilter(
+      input.dateFieldName,
+      input.dateFrom,
+      input.dateTo
+    );
+    if (dateFilter) {
+      const incompatibleSources = resolvedSources.filter(
+        (item) => !item.availableDateFields.includes(dateFilter.fieldName)
+      );
+      if (incompatibleSources.length > 0) {
+        const invalidNames = incompatibleSources
+          .map((item) => `${item.baseName}/${item.tableName}`)
+          .join(', ');
+        throw new CustomHttpException(
+          `所选日期字段不适用于以下来源表：${invalidNames}`,
+          HttpErrorCode.BAD_REQUEST
+        );
+      }
+    }
+
     const sourceSpaceName = await this.resolveSpaceName(input.sourceSpaceId);
-    const { rows, sourceRecordCount } = await this.aggregateInternalMonthlyOutputRows(
+    const { rows, sourceRecordCount } = await this.collectInternalMonthlyOutputRows(
       resolvedSources,
-      sourceSpaceName
+      sourceSpaceName,
+      dateFilter
     );
 
     const targetTable = await this.tableOpenApiService.createTable(baseId, {
@@ -387,6 +426,7 @@ export class StatsService {
           isValid: false,
           missingRequiredFields: ['来源数据库不存在或当前用户不可访问'],
           matchedStages: [],
+          availableDateFields: [],
         });
         continue;
       }
@@ -402,6 +442,7 @@ export class StatsService {
           isValid: false,
           missingRequiredFields: ['来源表格不存在或当前用户不可访问'],
           matchedStages: [],
+          availableDateFields: [],
         });
         continue;
       }
@@ -418,6 +459,7 @@ export class StatsService {
         isValid: inspection.isValid,
         missingRequiredFields: inspection.missingRequiredFields,
         matchedStages: inspection.matchedStages,
+        availableDateFields: this.getInternalMonthlyOutputAvailableDateFields(fields),
       });
     }
 
@@ -453,11 +495,12 @@ export class StatsService {
     return spaces.find((space) => space.id === spaceId)?.name ?? '未知空间';
   }
 
-  private async aggregateInternalMonthlyOutputRows(
+  private async collectInternalMonthlyOutputRows(
     sources: IResolvedMonthlyOutputSource[],
-    sourceSpaceName: string
+    sourceSpaceName: string,
+    dateFilter?: IInternalMonthlyOutputDateFilter
   ): Promise<{ rows: IInternalMonthlyOutputRow[]; sourceRecordCount: number }> {
-    const rowMap = new Map<string, IInternalMonthlyOutputRow>();
+    const rows: IInternalMonthlyOutputRow[] = [];
     let sourceRecordCount = 0;
 
     for (const source of sources) {
@@ -466,7 +509,12 @@ export class StatsService {
 
       for (const record of records) {
         const fields = record.fields;
+        if (!this.matchInternalMonthlyOutputDateFilter(fields, dateFilter)) {
+          continue;
+        }
+
         const projectName = this.toText(fields['项目名']) || '未命名项目';
+        const shotNo = this.toText(fields[SHOT_NO_FIELD_NAME]) || record.id;
 
         for (const stage of source.matchedStages) {
           const personName = this.toText(fields[stage.personFieldName]);
@@ -474,39 +522,27 @@ export class StatsService {
             continue;
           }
 
-          const key = [
+          rows.push({
             projectName,
-            source.baseName,
-            source.tableName,
+            sourceSpaceName,
+            sourceBaseName: source.baseName,
+            sourceTableName: source.tableName,
+            shotNo,
             personName,
-            stage.stageName,
-          ].join('\u0001');
-          let row = rowMap.get(key);
-          if (!row) {
-            row = {
-              projectName,
-              sourceSpaceName,
-              sourceBaseName: source.baseName,
-              sourceTableName: source.tableName,
-              personName,
-              stageName: stage.stageName,
-              pieceworkTotal: 0,
-              recordCount: 0,
-            };
-            rowMap.set(key, row);
-          }
-
-          row.pieceworkTotal += this.toNumber(fields[stage.pieceworkFieldName]);
-          row.recordCount += 1;
+            stageName: stage.stageName,
+            pieceworkAmount: this.toNumber(fields[stage.pieceworkFieldName]),
+            recordCount: 1,
+          });
         }
       }
     }
 
-    const rows = [...rowMap.values()].sort((a, b) => {
+    rows.sort((a, b) => {
       return (
         a.projectName.localeCompare(b.projectName, 'zh-CN') ||
         a.sourceBaseName.localeCompare(b.sourceBaseName, 'zh-CN') ||
         a.sourceTableName.localeCompare(b.sourceTableName, 'zh-CN') ||
+        a.shotNo.localeCompare(b.shotNo, 'zh-CN') ||
         a.personName.localeCompare(b.personName, 'zh-CN') ||
         a.stageName.localeCompare(b.stageName, 'zh-CN')
       );
@@ -583,6 +619,7 @@ export class StatsService {
     const fieldIdByName = new Map(fields.map((field) => [field.name, field.id]));
     const personFieldId = fieldIdByName.get(MONTHLY_OUTPUT_PERSON_FIELD_NAME);
     const stageFieldId = fieldIdByName.get(MONTHLY_OUTPUT_STAGE_FIELD_NAME);
+    const amountFieldId = fieldIdByName.get(MONTHLY_OUTPUT_AMOUNT_FIELD_NAME);
     if (!personFieldId || !stageFieldId) {
       return;
     }
@@ -591,6 +628,17 @@ export class StatsService {
       { fieldId: personFieldId, order: 'asc' },
       { fieldId: stageFieldId, order: 'asc' },
     ]);
+
+    if (amountFieldId) {
+      await this.viewOpenApiService.updateViewColumnMeta(tableId, defaultViewId, [
+        {
+          fieldId: amountFieldId,
+          columnMeta: {
+            statisticFunc: StatisticsFunc.Sum,
+          },
+        },
+      ]);
+    }
   }
 
   // 幂等刷新：清空旧记录 → 写入聚合记录（请款表是快照）。合计金额是公式列，不写。
@@ -660,10 +708,86 @@ export class StatsService {
       [MONTHLY_OUTPUT_SOURCE_SPACE_FIELD_NAME]: row.sourceSpaceName,
       [MONTHLY_OUTPUT_SOURCE_BASE_FIELD_NAME]: row.sourceBaseName,
       [MONTHLY_OUTPUT_SOURCE_TABLE_FIELD_NAME]: row.sourceTableName,
+      [MONTHLY_OUTPUT_SHOT_NO_FIELD_NAME]: row.shotNo,
       [MONTHLY_OUTPUT_PERSON_FIELD_NAME]: row.personName,
       [MONTHLY_OUTPUT_STAGE_FIELD_NAME]: row.stageName,
-      [MONTHLY_OUTPUT_TOTAL_FIELD_NAME]: row.pieceworkTotal,
+      [MONTHLY_OUTPUT_AMOUNT_FIELD_NAME]: row.pieceworkAmount,
       [MONTHLY_OUTPUT_RECORD_COUNT_FIELD_NAME]: row.recordCount,
     };
+  }
+
+  private getInternalMonthlyOutputAvailableDateFields(
+    fields: Array<{ name: string; type?: FieldType }>
+  ): string[] {
+    return fields
+      .filter((field) =>
+        [FieldType.Date, FieldType.CreatedTime, FieldType.LastModifiedTime].includes(
+          field.type as FieldType
+        )
+      )
+      .map((field) => field.name);
+  }
+
+  private normalizeInternalMonthlyOutputDateFilter(
+    fieldName?: string,
+    from?: string,
+    to?: string
+  ): IInternalMonthlyOutputDateFilter | undefined {
+    const normalizedFieldName = this.toText(fieldName);
+    const normalizedFrom = this.toText(from);
+    const normalizedTo = this.toText(to);
+    if (!normalizedFieldName) {
+      if (normalizedFrom || normalizedTo) {
+        throw new CustomHttpException('请选择日期字段后再设置时间范围', HttpErrorCode.BAD_REQUEST);
+      }
+      return undefined;
+    }
+
+    const fromTime = normalizedFrom ? this.parseDateBound(normalizedFrom, 'start') : undefined;
+    const toTime = normalizedTo ? this.parseDateBound(normalizedTo, 'end') : undefined;
+    if (fromTime != null && toTime != null && fromTime > toTime) {
+      throw new CustomHttpException('开始日期不能晚于结束日期', HttpErrorCode.BAD_REQUEST);
+    }
+
+    return {
+      fieldName: normalizedFieldName,
+      from: fromTime,
+      to: toTime,
+    };
+  }
+
+  private parseDateBound(value: string, mode: 'start' | 'end'): number {
+    const suffix = mode === 'start' ? 'T00:00:00.000Z' : 'T23:59:59.999Z';
+    const parsed = new Date(value.includes('T') ? value : `${value}${suffix}`).getTime();
+    if (!Number.isFinite(parsed)) {
+      throw new CustomHttpException(`无效日期：${value}`, HttpErrorCode.BAD_REQUEST);
+    }
+    return parsed;
+  }
+
+  private matchInternalMonthlyOutputDateFilter(
+    fields: Record<string, unknown>,
+    dateFilter?: IInternalMonthlyOutputDateFilter
+  ): boolean {
+    if (!dateFilter) {
+      return true;
+    }
+
+    const rawValue = fields[dateFilter.fieldName];
+    if (rawValue == null || rawValue === '') {
+      return false;
+    }
+
+    const dateValue = new Date(String(rawValue)).getTime();
+    if (!Number.isFinite(dateValue)) {
+      return false;
+    }
+    if (dateFilter.from != null && dateValue < dateFilter.from) {
+      return false;
+    }
+    if (dateFilter.to != null && dateValue > dateFilter.to) {
+      return false;
+    }
+    return true;
   }
 }
