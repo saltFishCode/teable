@@ -8,7 +8,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '@teable/db-main-prisma';
-import { PluginStatus, UploadType } from '@teable/openapi';
+import { type IAdminUserListVo, type IGetAdminUsersRo, PluginStatus, UploadType } from '@teable/openapi';
 import { Response } from 'express';
 import { Knex } from 'knex';
 import { InjectModel } from 'nest-knexjs';
@@ -16,6 +16,7 @@ import { PerformanceCacheService } from '../../../performance-cache';
 import { Timing } from '../../../utils/timing';
 import { AttachmentsCropQueueProcessor } from '../../attachments/attachments-crop.processor';
 import StorageAdapter from '../../attachments/plugins/adapter';
+import { getPublicFullStorageUrl } from '../../attachments/plugins/utils';
 
 @Injectable()
 export class AdminOpenApiService {
@@ -98,6 +99,84 @@ export class AdminOpenApiService {
       this.logger.log(`Processed ${attachments.length} attachments`);
     }
     this.logger.log(`Total processed ${total} attachments`);
+  }
+
+  async getUsers(query: IGetAdminUsersRo = {}): Promise<IAdminUserListVo> {
+    const skip = Number(query.skip ?? 0);
+    const take = Number(query.take ?? 50);
+    const search = query.search?.trim();
+    const where = search
+      ? {
+          OR: [
+            { name: { contains: search, mode: 'insensitive' as const } },
+            { email: { contains: search, mode: 'insensitive' as const } },
+            { phone: { contains: search, mode: 'insensitive' as const } },
+          ],
+        }
+      : undefined;
+
+    const [total, users] = await Promise.all([
+      this.prismaService.user.count({ where }),
+      this.prismaService.user.findMany({
+        where,
+        skip,
+        take,
+        orderBy: [{ createdTime: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          avatar: true,
+          phone: true,
+          isAdmin: true,
+          isSystem: true,
+          isTrialUsed: true,
+          lang: true,
+          password: true,
+          createdTime: true,
+          lastModifiedTime: true,
+          lastSignTime: true,
+          deactivatedTime: true,
+          deletedTime: true,
+          permanentDeletedTime: true,
+          accounts: {
+            select: {
+              provider: true,
+            },
+          },
+        },
+      }),
+    ]);
+
+    return {
+      users: users.map((user) => {
+        const providers = Array.from(new Set(user.accounts.map(({ provider }) => provider))).sort();
+
+        return {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          avatar: user.avatar ? getPublicFullStorageUrl(user.avatar) : null,
+          phone: user.phone,
+          isAdmin: Boolean(user.isAdmin),
+          isSystem: Boolean(user.isSystem),
+          isTrialUsed: Boolean(user.isTrialUsed),
+          lang: user.lang,
+          hasPassword: Boolean(user.password),
+          providers,
+          accountCount: user.accounts.length,
+          createdTime: user.createdTime.toISOString(),
+          lastModifiedTime: user.lastModifiedTime?.toISOString() ?? null,
+          lastSignTime: user.lastSignTime?.toISOString() ?? null,
+          deactivatedTime: user.deactivatedTime?.toISOString() ?? null,
+          deletedTime: user.deletedTime?.toISOString() ?? null,
+          permanentDeletedTime: user.permanentDeletedTime?.toISOString() ?? null,
+        };
+      }),
+      total,
+      skip,
+      take,
+    };
   }
 
   @Timing()

@@ -1,4 +1,5 @@
 import { Controller, Delete, Get, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import type { IGetAdminUsersRo } from '@teable/openapi';
 import { Response } from 'express';
 import { Permissions } from '../../auth/decorators/permissions.decorator';
 import { AdminOpenApiService } from './admin-open-api.service';
@@ -21,6 +22,11 @@ export class AdminOpenApiController {
   @Post('/attachment/repair-table-thumbnail')
   async repairTableAttachmentThumbnail(): Promise<void> {
     await this.adminService.repairTableAttachmentThumbnail();
+  }
+
+  @Get('/users')
+  async getUsers(@Query() query: IGetAdminUsersRo) {
+    return await this.adminService.getUsers(query);
   }
 
   @Get('/debug/heap-snapshot')
