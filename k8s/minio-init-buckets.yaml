@@ -1,0 +1,52 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: minio-init-buckets
+  namespace: ${NAMESPACE}
+spec:
+  backoffLimit: 6
+  template:
+    spec:
+      hostAliases:
+        - ip: ${TRAEFIK_ENTRY_IP}
+          hostnames:
+            - ${TEABLE_HOST}
+            - ${MINIO_HOST}
+      restartPolicy: OnFailure
+      containers:
+        - name: mc
+          image: minio/mc:latest
+          command:
+            - sh
+            - -c
+          args:
+            - |
+              until mc alias set teable-minio http://minio.${NAMESPACE}.svc.cluster.local:9000 "$(printenv MC_ROOT_USER)" "$(printenv MC_ROOT_PASSWORD)"; do
+                echo "Waiting for MinIO..."
+                sleep 3
+              done
+              mc mb --ignore-existing "teable-minio/$(printenv PUBLIC_BUCKET)"
+              mc anonymous set public "teable-minio/$(printenv PUBLIC_BUCKET)"
+              mc mb --ignore-existing "teable-minio/$(printenv PRIVATE_BUCKET)"
+              mc ls teable-minio
+          env:
+            - name: MC_ROOT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: teable-uat-secrets
+                  key: minio-root-user
+            - name: MC_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: teable-uat-secrets
+                  key: minio-root-password
+            - name: PUBLIC_BUCKET
+              valueFrom:
+                configMapKeyRef:
+                  name: teable-uat-config
+                  key: BACKEND_STORAGE_PUBLIC_BUCKET
+            - name: PRIVATE_BUCKET
+              valueFrom:
+                configMapKeyRef:
+                  name: teable-uat-config
+                  key: BACKEND_STORAGE_PRIVATE_BUCKET

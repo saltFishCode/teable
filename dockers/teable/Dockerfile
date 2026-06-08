@@ -92,9 +92,9 @@ RUN set -ex; \
 # Stage 4: Extract a minimal image from the build                #
 ##################################################################
 
-FROM tianon/gosu:1.19 AS gosu
-
 FROM node:${NODE_VERSION}-bookworm-slim AS runner
+
+ARG BUILD_VERSION
 
 ENV TZ=UTC \
     NODE_ENV=production \
@@ -117,9 +117,6 @@ RUN set -ex; \
     	; \
     	rm -rf /var/lib/apt/lists/*; \
         ln -s /usr/local/lib/node_modules /node_modules
-
-# gosu for better su+exec command (multi-stage copy from official image)
-COPY --from=gosu /gosu /usr/local/bin/gosu
 
 WORKDIR /app
 

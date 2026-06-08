@@ -189,10 +189,18 @@ build.app:
   	zx scripts/build-image.mjs --file=dockers/teable/Dockerfile \
 		  --tag=teable:develop
 
+buildah.app:
+	@chmod +x scripts/build-image-buildah.sh; \
+		scripts/build-image-buildah.sh --tag teable:develop
+
 build.db-migrate:
 	@zx --version || pnpm add -g zx; \
   	zx scripts/build-image.mjs --file=dockers/teable/Dockerfile.db-migrate \
 		  --tag=teable-db-migrate:develop
+
+buildah.db-migrate:
+	@chmod +x scripts/build-image-buildah.sh; \
+		scripts/build-image-buildah.sh --file dockers/teable/Dockerfile.db-migrate --tag teable-db-migrate:develop
 
 
 postgres.integration.test: docker.create.network
