@@ -12,8 +12,8 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 # --- 1. Config ---
 $ServerIP = "192.168.0.166"
 $Domains = @(
-    "teable.opsuse.linkto.lan",
-    "minio-teable.opsuse.linkto.lan"
+    "teable.opsuse.linkto",
+    "minio-teable.opsuse.linkto"
 )
 
 # --- 2. Embedded CA cert ---
