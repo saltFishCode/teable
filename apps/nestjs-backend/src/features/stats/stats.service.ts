@@ -27,6 +27,23 @@ import {
   SHOT_TABLE_NAME,
   TOTAL_AMOUNT_FIELD_NAME,
 } from '../zip-import/shot-table-schema';
+import {
+  buildProductionBillingBaseFields,
+  buildProductionBillingTotalFormulaFieldRo,
+  PRODUCTION_BILLING_CATEGORY_FIELD_NAME,
+  PRODUCTION_BILLING_DISPATCH_DATE_FIELD_NAME,
+  PRODUCTION_BILLING_EPISODE_FIELD_NAME,
+  PRODUCTION_BILLING_PRIMARY_FIELD_NAME,
+  PRODUCTION_BILLING_PROJECT_FIELD_NAME,
+  PRODUCTION_BILLING_REMARK_FIELD_NAME,
+  PRODUCTION_BILLING_SEQ_FIELD_NAME,
+  PRODUCTION_BILLING_STAGES,
+  PRODUCTION_BILLING_TOTAL_AMOUNT_FIELD_NAME,
+  PRODUCTION_TEMPLATE_CATEGORY_FIELD_NAME,
+  PRODUCTION_TEMPLATE_DISPATCH_DATE_FIELD_NAME,
+  PRODUCTION_TEMPLATE_PROJECT_FIELD_NAME,
+  PRODUCTION_TEMPLATE_SHOT_NO_FIELD_NAME,
+} from './production-billing-schema';
 
 export interface IBillingSummary {
   billingTableId: string;
@@ -77,6 +94,18 @@ interface IBillingRow {
   cutCount: number;
   animCount: number;
   colorCount: number;
+  remark: string;
+}
+
+// 全工序版请款明细：保持 1:1（每条源记录一行），各工序数量按 stage.countFieldName 存；
+// 视图按镜头号分组 + Sum 统计完成「按镜头号求和」。集数由镜头号解析。
+interface IProductionBillingRow {
+  shotNo: string;
+  project: string;
+  dispatchDate: string;
+  episode: string;
+  category: string;
+  counts: Record<string, number>;
   remark: string;
 }
 
@@ -145,11 +174,6 @@ const MONTHLY_OUTPUT_STAGE_DEFINITIONS: IMonthlyOutputStageDefinition[] = [
   { stageName: '动画', personFieldName: '动画人员', pieceworkFieldName: '动画个人计件' },
   { stageName: '上色', personFieldName: '上色人员', pieceworkFieldName: '上色个人计件' },
 ];
-// 「请款表」从制片模板取数用的列名：取的是卡数/张数，与内部产量统计取的「人员/个人计件」不同。
-// 二原卡数 → 2原卡数、动画张数 → 动画张数、上色张数 → 着色张数；集数/各单价/备注源表没有，留空。
-const PRODUCTION_BILLING_SOURCE_CUT_COUNT_FIELD_NAME = '二原卡数';
-const PRODUCTION_BILLING_SOURCE_ANIM_COUNT_FIELD_NAME = '动画张数';
-const PRODUCTION_BILLING_SOURCE_COLOR_COUNT_FIELD_NAME = '上色张数';
 const MONTHLY_OUTPUT_TABLE_FIELDS: IFieldRo[] = [
   {
     name: MONTHLY_OUTPUT_PROJECT_FIELD_NAME,
@@ -383,15 +407,24 @@ export class StatsService {
       dateFilter
     );
 
-    // 「始终新建」：直接建一张新请款表。合计金额是公式列、要引用本表数字列 id，先建基础列再补公式列。
+    // 「始终新建」：直接建一张新请款表。合计金额是公式列、要引用各工序数量/单价列 id，先建基础列再补公式列。
     const targetTable = await this.tableOpenApiService.createTable(baseId, {
       name: input.targetTableName,
-      fields: buildBillingBaseFields(),
+      fields: buildProductionBillingBaseFields(),
       views: DEFAULT_VIEWS,
       records: [],
     });
-    await this.ensureTotalFormulaField(targetTable.id);
-    await this.replaceBillingRecords(targetTable.id, rows);
+    await this.ensureProductionBillingTotalFormulaField(targetTable.id);
+    // 分组/Sum 需要全部列的 id（含刚补的合计金额公式列），重新取一次字段表。
+    const billingFields = await this.fieldOpenApiService.getFields(targetTable.id, {
+      filterHidden: false,
+    });
+    await this.applyProductionBillingGrouping(
+      targetTable.id,
+      targetTable.defaultViewId,
+      billingFields
+    );
+    await this.replaceProductionBillingRecords(targetTable.id, rows);
 
     this.logger.log(
       `Generated production billing table ${targetTable.id} from ${resolvedSources.length} source tables`
@@ -654,14 +687,15 @@ export class StatsService {
     return { rows, sourceRecordCount };
   }
 
-  // 「请款表」取数：每条符合模板的源记录映射成一行（1 镜头 1 行，不聚合/不展开）。
-  // 卡数/张数取自制片模板的「二原卡数 / 动画张数 / 上色张数」；集数、备注、各单价源表没有 → 留空。
+  // 「请款表」取数(全工序版)：每条符合模板的源记录映射成一行，保持 1:1(不后端塌行)。
+  // 各工序数量：卡数工序直接读「X卡数」，张数工序读「X个人计件」(issue #50「按人员计件 sum」口径)。
+  // 集数由镜头号解析；分类读源同名列；备注/各单价人工填留空。视图按镜头号分组 + Sum 完成「按镜头号求和」。
   // 跳过镜头号为空的占位行，避免生成空白请款行。按 项目名 → 镜头号 排序，输出稳定。
   private async collectProductionBillingRows(
     sources: IResolvedMonthlyOutputSource[],
     dateFilter?: IInternalMonthlyOutputDateFilter
-  ): Promise<{ rows: IBillingRow[]; sourceRecordCount: number }> {
-    const rows: IBillingRow[] = [];
+  ): Promise<{ rows: IProductionBillingRow[]; sourceRecordCount: number }> {
+    const rows: IProductionBillingRow[] = [];
     let sourceRecordCount = 0;
 
     for (const source of sources) {
@@ -674,19 +708,23 @@ export class StatsService {
           continue;
         }
 
-        const shotNo = this.toText(fields[SHOT_NO_FIELD_NAME]);
+        const shotNo = this.toText(fields[PRODUCTION_TEMPLATE_SHOT_NO_FIELD_NAME]);
         if (!shotNo) {
           continue;
         }
 
+        const counts: Record<string, number> = {};
+        for (const stage of PRODUCTION_BILLING_STAGES) {
+          counts[stage.countFieldName] = this.toNumber(fields[stage.sourceFieldName]);
+        }
+
         rows.push({
           shotNo,
-          project: this.toText(fields[PROJECT_FIELD_NAME]),
-          dispatchDate: this.toText(fields[DISPATCH_DATE_FIELD_NAME]),
-          episode: '',
-          cutCount: this.toNumber(fields[PRODUCTION_BILLING_SOURCE_CUT_COUNT_FIELD_NAME]),
-          animCount: this.toNumber(fields[PRODUCTION_BILLING_SOURCE_ANIM_COUNT_FIELD_NAME]),
-          colorCount: this.toNumber(fields[PRODUCTION_BILLING_SOURCE_COLOR_COUNT_FIELD_NAME]),
+          project: this.toText(fields[PRODUCTION_TEMPLATE_PROJECT_FIELD_NAME]),
+          dispatchDate: this.toText(fields[PRODUCTION_TEMPLATE_DISPATCH_DATE_FIELD_NAME]),
+          episode: this.parseEpisodeFromShotNo(shotNo),
+          category: this.toText(fields[PRODUCTION_TEMPLATE_CATEGORY_FIELD_NAME]),
+          counts,
           remark: '',
         });
       }
@@ -698,6 +736,100 @@ export class StatsService {
     );
 
     return { rows, sourceRecordCount };
+  }
+
+  // 集数从镜头号解析：取第 2 个「_」分隔段(如 DWs3_10_D002 → 10)；解析不出留空兜底。
+  private parseEpisodeFromShotNo(shotNo: string): string {
+    const segments = shotNo.split('_');
+    return segments.length >= 2 ? segments[1].trim() : '';
+  }
+
+  // 合计金额公式列：等各工序数量/单价列建好拿到 id 再建(表达式按 field id 引用)。已存在则跳过。
+  private async ensureProductionBillingTotalFormulaField(tableId: string): Promise<void> {
+    const fields = await this.fieldOpenApiService.getFields(tableId, { filterHidden: false });
+    if (fields.some((field) => field.name === PRODUCTION_BILLING_TOTAL_AMOUNT_FIELD_NAME)) {
+      return;
+    }
+    const idByName = new Map(fields.map((field) => [field.name, field.id]));
+    await this.fieldOpenApiService.createFieldsByRo(tableId, [
+      buildProductionBillingTotalFormulaFieldRo(idByName),
+    ]);
+  }
+
+  // 视图按镜头号分组；各工序数量列 + 合计金额开 Sum 统计(明细保留可展开核查，求和交给分组)。
+  private async applyProductionBillingGrouping(
+    tableId: string,
+    defaultViewId: string | undefined,
+    fields: { id: string; name: string }[]
+  ): Promise<void> {
+    if (!defaultViewId) {
+      return;
+    }
+
+    const fieldIdByName = new Map(fields.map((field) => [field.name, field.id]));
+    const shotFieldId = fieldIdByName.get(PRODUCTION_BILLING_PRIMARY_FIELD_NAME);
+    if (!shotFieldId) {
+      return;
+    }
+
+    await this.viewOpenApiService.setViewProperty(tableId, defaultViewId, 'group', [
+      { fieldId: shotFieldId, order: 'asc' },
+    ]);
+
+    const sumFieldNames = [
+      ...PRODUCTION_BILLING_STAGES.map((stage) => stage.countFieldName),
+      PRODUCTION_BILLING_TOTAL_AMOUNT_FIELD_NAME,
+    ];
+    const columnMeta = sumFieldNames
+      .map((name) => fieldIdByName.get(name))
+      .filter((id): id is string => Boolean(id))
+      .map((fieldId) => ({
+        fieldId,
+        columnMeta: { statisticFunc: StatisticsFunc.Sum },
+      }));
+    if (columnMeta.length > 0) {
+      await this.viewOpenApiService.updateViewColumnMeta(tableId, defaultViewId, columnMeta);
+    }
+  }
+
+  // 写入请款明细(始终新建的空表，只写不删)。合计金额是公式列、不写。
+  private async replaceProductionBillingRecords(
+    tableId: string,
+    rows: IProductionBillingRow[]
+  ): Promise<void> {
+    if (!rows.length) {
+      return;
+    }
+
+    const records = rows.map((row, index) => ({
+      fields: this.buildProductionBillingRecordFields(row, index + 1),
+    }));
+    for (let i = 0; i < records.length; i += CREATE_BATCH_SIZE) {
+      await this.recordOpenApiService.createRecords(tableId, {
+        fieldKeyType: FieldKeyType.Name,
+        typecast: true,
+        records: records.slice(i, i + CREATE_BATCH_SIZE),
+      });
+    }
+  }
+
+  private buildProductionBillingRecordFields(
+    row: IProductionBillingRow,
+    seq: number
+  ): Record<string, unknown> {
+    const fields: Record<string, unknown> = {
+      [PRODUCTION_BILLING_PRIMARY_FIELD_NAME]: row.shotNo,
+      [PRODUCTION_BILLING_SEQ_FIELD_NAME]: seq,
+      [PRODUCTION_BILLING_PROJECT_FIELD_NAME]: row.project,
+      [PRODUCTION_BILLING_DISPATCH_DATE_FIELD_NAME]: row.dispatchDate,
+      [PRODUCTION_BILLING_EPISODE_FIELD_NAME]: row.episode,
+      [PRODUCTION_BILLING_CATEGORY_FIELD_NAME]: row.category,
+      [PRODUCTION_BILLING_REMARK_FIELD_NAME]: row.remark,
+    };
+    for (const stage of PRODUCTION_BILLING_STAGES) {
+      fields[stage.countFieldName] = row.counts[stage.countFieldName] ?? 0;
+    }
+    return fields;
   }
 
   // 找到或新建独立「请款表」。合计金额是公式列、引用本表数字列 id，要等基础列建好再单独建。
