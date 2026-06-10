@@ -12,12 +12,14 @@ import {
 import { Button } from '@teable/ui-lib/shadcn/ui/button';
 import { useState } from 'react';
 import { InternalMonthlyOutputStatsDialog } from '../../view/tool-bar/components/InternalMonthlyOutputStatsDialog';
+import { OutsourceMonthlyListStatsDialog } from '../../view/tool-bar/components/OutsourceMonthlyListStatsDialog';
 import { ProductionBillingStatsDialog } from '../../view/tool-bar/components/ProductionBillingStatsDialog';
 
 export const BaseSidebarStatsGenerateButton: React.FC = () => {
   const base = useBase();
   const [monthlyOutputOpen, setMonthlyOutputOpen] = useState(false);
   const [billingOpen, setBillingOpen] = useState(false);
+  const [outsourceListOpen, setOutsourceListOpen] = useState(false);
 
   if (![Role.Owner, Role.Creator].includes(base.role)) {
     return null;
@@ -48,6 +50,9 @@ export const BaseSidebarStatsGenerateButton: React.FC = () => {
           <DropdownMenuItem className="cursor-pointer" onClick={() => setBillingOpen(true)}>
             请款表
           </DropdownMenuItem>
+          <DropdownMenuItem className="cursor-pointer" onClick={() => setOutsourceListOpen(true)}>
+            外包月产清单
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
@@ -57,6 +62,11 @@ export const BaseSidebarStatsGenerateButton: React.FC = () => {
       />
 
       <ProductionBillingStatsDialog open={billingOpen} onOpenChange={setBillingOpen} />
+
+      <OutsourceMonthlyListStatsDialog
+        open={outsourceListOpen}
+        onOpenChange={setOutsourceListOpen}
+      />
     </>
   );
 };
