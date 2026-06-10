@@ -1074,7 +1074,9 @@
     "collapseGroup": "收起该组及子分组",
     "expandAllGroups": "展开所有分组",
     "collapseAllGroups": "收起所有分组",
-    "addToChat": "添加到对话"
+    "addToChat": "添加到对话",
+    "rowColor": "行颜色",
+    "rowColorClear": "清除"
   },
   "connection": {
     "title": "数据库连接",

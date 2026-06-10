@@ -1,3 +1,4 @@
+import { COLOR_PALETTE, ColorUtils } from '@teable/core';
 import { History, ArrowUp, ArrowDown, Link, MessageSquare, MessageSquareDot } from '@teable/icons';
 import { useGridViewStore } from '@teable/sdk/components';
 import { useBaseId, useTableId, useTablePermission, useView } from '@teable/sdk/hooks';
@@ -288,6 +289,53 @@ const InsertRecordRender = (props: InsertRecordRender) => {
   );
 };
 
+const RowColorSection = ({
+  value,
+  onChange,
+}: {
+  value?: string;
+  onChange: (color: string | null) => void;
+}) => {
+  const { t } = useTranslation(tableConfig.i18nNamespaces);
+  return (
+    <div className="border-t p-2">
+      <div className="flex items-center justify-between px-1 pb-1">
+        <span className="text-xs text-muted-foreground">{t('table:menu.rowColor')}</span>
+        <Button
+          variant="ghost"
+          className="h-6 px-2 text-xs"
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            onChange(null);
+          }}
+        >
+          {t('table:menu.rowColorClear')}
+        </Button>
+      </div>
+      <div className="flex max-w-[240px] flex-wrap gap-1">
+        {COLOR_PALETTE.flat().map((c) => {
+          const hex = ColorUtils.getHexForColor(c) ?? undefined;
+          return (
+            <button
+              key={c}
+              type="button"
+              aria-label={c}
+              className={cn('size-5 rounded-full border border-border', {
+                'ring-2 ring-ring ring-offset-1': value === c,
+              })}
+              style={{ backgroundColor: hex }}
+              onMouseDown={(e) => {
+                e.stopPropagation();
+                onChange(c);
+              }}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
 export const RecordMenu = () => {
   const { recordMenu, closeRecordMenu } = useGridViewStore();
   const { t } = useTranslation(tableConfig.i18nNamespaces);
@@ -374,7 +422,9 @@ export const RecordMenu = () => {
     }),
   ].map(filterVisibleMenuItems);
 
-  if (menuItemGroups.every((menuItemGroup) => menuItemGroup.length === 0)) {
+  const showRowColor = canUpdate && Boolean(recordMenu.setRowColor);
+
+  if (menuItemGroups.every((menuItemGroup) => menuItemGroup.length === 0) && !showRowColor) {
     return null;
   }
 
@@ -461,6 +511,15 @@ export const RecordMenu = () => {
                   </Fragment>
                 );
               })}
+              {showRowColor && (
+                <RowColorSection
+                  value={recordMenu.rowColor}
+                  onChange={async (color) => {
+                    await recordMenu.setRowColor?.(color);
+                    closeRecordMenu();
+                  }}
+                />
+              )}
             </CommandList>
           </Command>
         </PopoverContent>

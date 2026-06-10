@@ -24,6 +24,10 @@ export interface IRecordMenu {
   viewRecordHistory?: () => Promise<void>;
   addRecordComment?: () => Promise<void>;
   addToChat?: () => void;
+  // Current background color token of the single selected record (a `Colors` enum value), if any.
+  rowColor?: string;
+  // Set (color token) or clear (null) the background color of the targeted row(s).
+  setRowColor?: (color: string | null) => Promise<void> | void;
 }
 
 export interface IStatisticMenu {
