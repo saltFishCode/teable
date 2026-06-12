@@ -21,6 +21,10 @@ export const gridViewOptionSchema = z
       .string()
       .optional()
       .meta({ description: 'Freeze to the right side of this field id in grid view' }),
+    rowColorMap: z.record(z.string(), z.string()).optional().meta({
+      description:
+        'Manual per-row background color in grid view, keyed by recordId -> color token (a `Colors` enum value). Only colored rows are stored.',
+    }),
   })
   .strict();
 

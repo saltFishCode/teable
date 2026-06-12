@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { IAttachmentItem, IFieldVo, IGridViewOptions } from '@teable/core';
 import {
+  ColorUtils,
   FieldKeyType,
   FieldType,
   RowHeightLevel,
@@ -208,6 +209,36 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
   const rowHeight = GIRD_ROW_HEIGHT_DEFINITIONS[view?.options?.rowHeight ?? RowHeightLevel.Short];
   const columnHeaderHeight =
     GIRD_FIELD_NAME_HEIGHT_DEFINITIONS[view?.options?.fieldNameDisplayLines ?? 1];
+  // Manual per-row background color: stored in this view's options as recordId -> color token.
+  const rowColorMap = (view?.options as IGridViewOptions | undefined)?.rowColorMap;
+  const getRowBackgroundColor = useCallback(
+    (recordId: string): string | undefined => {
+      const token = rowColorMap?.[recordId];
+      if (!token) return undefined;
+      return ColorUtils.getHexForColor(token) ?? undefined;
+    },
+    [rowColorMap]
+  );
+  const applyRowColor = useCallback(
+    async (recordIds: string[], color: string | null) => {
+      if (!view || recordIds.length === 0) return;
+      // NB: `Record` is imported as the Teable record model in this file, so use an index
+      // signature instead of the global `Record<>` utility type.
+      const current = ((view.options as IGridViewOptions | undefined)?.rowColorMap ?? {}) as {
+        [id: string]: string;
+      };
+      const next: { [id: string]: string } = { ...current };
+      for (const id of recordIds) {
+        if (color == null) {
+          delete next[id];
+        } else {
+          next[id] = color;
+        }
+      }
+      await view.updateOption({ rowColorMap: next });
+    },
+    [view]
+  );
   const permission = useTablePermission();
 
   const shareAllowCopy = useShareAllowCopy();
@@ -638,6 +669,21 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
           duplicateRecord: async () => {
             await duplicateRecords(selection);
           },
+          setRowColor: async (color) => {
+            const ids: string[] = [];
+            const pushRange = (a: number, b: number) => {
+              for (let i = Math.min(a, b); i <= Math.max(a, b); i++) {
+                const r = recordMap[i];
+                if (r) ids.push(r.id);
+              }
+            };
+            if (isRowSelection) {
+              ranges.forEach(([s, e]) => pushRange(s, e));
+            } else {
+              pushRange(rowStart, rowEnd);
+            }
+            await applyRowColor(ids, color);
+          },
         });
       } else {
         const record = recordMap[rowStart];
@@ -688,6 +734,11 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
           },
           addRecordComment: async () => {
             await addRecordComment(record?.id);
+          },
+          rowColor: record ? rowColorMap?.[record.id] : undefined,
+          setRowColor: async (color) => {
+            if (!record) return;
+            await applyRowColor([record.id], color);
           },
           isMultipleSelected: false,
         });
@@ -1507,6 +1558,7 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
         searchCursor={searchCursor}
         searchHitIndex={searchHitIndex}
         getCellContent={getCellContent}
+        getRowBackgroundColor={getRowBackgroundColor}
         onDelete={getAuthorizedFunction(onDelete, 'record|update')}
         onDragStart={onDragStart}
         onRowOrdered={onRowOrdered}

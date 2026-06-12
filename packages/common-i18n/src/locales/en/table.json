@@ -1072,7 +1072,9 @@
     "collapseGroup": "Collapse this group and its sub-groups",
     "expandAllGroups": "Expand all groups",
     "collapseAllGroups": "Collapse all groups",
-    "addToChat": "Add to Chat"
+    "addToChat": "Add to Chat",
+    "rowColor": "Row color",
+    "rowColorClear": "Clear"
   },
   "connection": {
     "title": "Database connection",

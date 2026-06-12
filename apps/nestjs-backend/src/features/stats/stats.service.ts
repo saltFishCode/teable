@@ -27,6 +27,39 @@ import {
   SHOT_TABLE_NAME,
   TOTAL_AMOUNT_FIELD_NAME,
 } from '../zip-import/shot-table-schema';
+import {
+  buildOutsourceMonthlyListBaseFields,
+  buildOutsourceMonthlyListTotalFormulaFieldRo,
+  OUTSOURCE_MONTHLY_LIST_DISPATCH_DATE_FIELD_NAME,
+  OUTSOURCE_MONTHLY_LIST_EPISODE_FIELD_NAME,
+  OUTSOURCE_MONTHLY_LIST_PRIMARY_FIELD_NAME,
+  OUTSOURCE_MONTHLY_LIST_PROJECT_FIELD_NAME,
+  OUTSOURCE_MONTHLY_LIST_SEQ_FIELD_NAME,
+  OUTSOURCE_MONTHLY_LIST_STAGES,
+  OUTSOURCE_MONTHLY_LIST_TOTAL_AMOUNT_FIELD_NAME,
+  OUTSOURCE_MONTHLY_LIST_VOUCHER_FIELD_NAME,
+  OUTSOURCE_TEMPLATE_DISPATCH_DATE_FIELD_NAME,
+  OUTSOURCE_TEMPLATE_PROJECT_FIELD_NAME,
+  OUTSOURCE_TEMPLATE_SHOT_NO_FIELD_NAME,
+  OUTSOURCE_TEMPLATE_VOUCHER_FIELD_NAME,
+} from './outsource-monthly-list-schema';
+import {
+  buildProductionBillingBaseFields,
+  buildProductionBillingTotalFormulaFieldRo,
+  PRODUCTION_BILLING_CATEGORY_FIELD_NAME,
+  PRODUCTION_BILLING_DISPATCH_DATE_FIELD_NAME,
+  PRODUCTION_BILLING_EPISODE_FIELD_NAME,
+  PRODUCTION_BILLING_PRIMARY_FIELD_NAME,
+  PRODUCTION_BILLING_PROJECT_FIELD_NAME,
+  PRODUCTION_BILLING_REMARK_FIELD_NAME,
+  PRODUCTION_BILLING_SEQ_FIELD_NAME,
+  PRODUCTION_BILLING_STAGES,
+  PRODUCTION_BILLING_TOTAL_AMOUNT_FIELD_NAME,
+  PRODUCTION_TEMPLATE_CATEGORY_FIELD_NAME,
+  PRODUCTION_TEMPLATE_DISPATCH_DATE_FIELD_NAME,
+  PRODUCTION_TEMPLATE_PROJECT_FIELD_NAME,
+  PRODUCTION_TEMPLATE_SHOT_NO_FIELD_NAME,
+} from './production-billing-schema';
 
 export interface IBillingSummary {
   billingTableId: string;
@@ -60,6 +93,22 @@ export interface IInternalMonthlyOutputSummary {
   sourceRecordCount: number;
 }
 
+export interface IProductionBillingSummary {
+  targetTableId: string;
+  targetTableName: string;
+  selectedTableCount: number;
+  generatedRowCount: number;
+  sourceRecordCount: number;
+}
+
+export interface IOutsourceMonthlyListSummary {
+  targetTableId: string;
+  targetTableName: string;
+  selectedTableCount: number;
+  generatedRowCount: number;
+  sourceRecordCount: number;
+}
+
 // 一镜头一行的请款明细。动画/着色张数对同镜头多行（多人员分摊）求和，shot 级属性取首个非空。
 interface IBillingRow {
   shotNo: string;
@@ -70,6 +119,29 @@ interface IBillingRow {
   animCount: number;
   colorCount: number;
   remark: string;
+}
+
+// 全工序版请款明细：保持 1:1（每条源记录一行），各工序数量按 stage.countFieldName 存；
+// 视图按镜头号分组 + Sum 统计完成「按镜头号求和」。集数由镜头号解析。
+interface IProductionBillingRow {
+  shotNo: string;
+  project: string;
+  dispatchDate: string;
+  episode: string;
+  category: string;
+  counts: Record<string, number>;
+  remark: string;
+}
+
+// 外包月产清单明细：保持 1:1（每条源记录一行），各工序数量按 stage.countFieldName 存；
+// 视图按镜头号分组 + Sum 完成「按镜头号求和」。集数由镜头号解析；传票号取源「传票」字段。
+interface IOutsourceMonthlyListRow {
+  shotNo: string;
+  project: string;
+  voucher: string;
+  dispatchDate: string;
+  episode: string;
+  counts: Record<string, number>;
 }
 
 interface IMonthlyOutputStageDefinition {
@@ -123,9 +195,17 @@ const MONTHLY_OUTPUT_RECORD_COUNT_FIELD_NAME = '记录数';
 const MONTHLY_OUTPUT_REQUIRED_BASE_FIELDS = ['项目名', '下发日期', '镜头号'];
 const MONTHLY_OUTPUT_STAGE_DEFINITIONS: IMonthlyOutputStageDefinition[] = [
   { stageName: '一原', personFieldName: '一原人员', pieceworkFieldName: '一原个人计件' },
-  { stageName: '一原作监', personFieldName: '一原作监人员', pieceworkFieldName: '一原作监个人计件' },
+  {
+    stageName: '一原作监',
+    personFieldName: '一原作监人员',
+    pieceworkFieldName: '一原作监个人计件',
+  },
   { stageName: '二原', personFieldName: '二原人员', pieceworkFieldName: '二原个人计件' },
-  { stageName: '二原作监', personFieldName: '二原作监人员', pieceworkFieldName: '二原作监个人计件' },
+  {
+    stageName: '二原作监',
+    personFieldName: '二原作监人员',
+    pieceworkFieldName: '二原作监个人计件',
+  },
   { stageName: '动画', personFieldName: '动画人员', pieceworkFieldName: '动画个人计件' },
   { stageName: '上色', personFieldName: '上色人员', pieceworkFieldName: '上色个人计件' },
 ];
@@ -247,7 +327,9 @@ export class StatsService {
     );
     const invalidSources = resolvedSources.filter((item) => !item.isValid);
     if (invalidSources.length > 0) {
-      const invalidNames = invalidSources.map((item) => `${item.baseName}/${item.tableName}`).join(', ');
+      const invalidNames = invalidSources
+        .map((item) => `${item.baseName}/${item.tableName}`)
+        .join(', ');
       throw new CustomHttpException(
         `存在不符合制片模板的来源表：${invalidNames}`,
         HttpErrorCode.BAD_REQUEST
@@ -287,11 +369,185 @@ export class StatsService {
       views: DEFAULT_VIEWS,
       records: [],
     });
-    await this.applyInternalMonthlyOutputDefaultGrouping(targetTable.id, targetTable.defaultViewId, targetTable.fields);
+    await this.applyInternalMonthlyOutputDefaultGrouping(
+      targetTable.id,
+      targetTable.defaultViewId,
+      targetTable.fields
+    );
     await this.replaceInternalMonthlyOutputRecords(targetTable.id, rows);
 
     this.logger.log(
       `Generated internal monthly output stats for table ${targetTable.id} from ${resolvedSources.length} source tables`
+    );
+
+    return {
+      targetTableId: targetTable.id,
+      targetTableName: targetTable.name,
+      selectedTableCount: resolvedSources.length,
+      generatedRowCount: rows.length,
+      sourceRecordCount,
+    };
+  }
+
+  // 从内部产量统计同一套来源（制片模板源表）按镜头明细生成独立「请款表」。校验/日期筛选与内部产量
+  // 统计一致；与 generateBilling 不同：来源是多表（非单张制品镜头表），且「始终新建」、不查找/不覆盖。
+  async generateProductionBilling(
+    baseId: string,
+    input: {
+      sourceSpaceId: string;
+      sourceTables: IMonthlyOutputSourceTableRo[];
+      targetTableName: string;
+      dateFieldName?: string;
+      dateFrom?: string;
+      dateTo?: string;
+    }
+  ): Promise<IProductionBillingSummary> {
+    const resolvedSources = await this.resolveInternalMonthlyOutputSources(
+      input.sourceSpaceId,
+      input.sourceTables
+    );
+    const invalidSources = resolvedSources.filter((item) => !item.isValid);
+    if (invalidSources.length > 0) {
+      const invalidNames = invalidSources
+        .map((item) => `${item.baseName}/${item.tableName}`)
+        .join(', ');
+      throw new CustomHttpException(
+        `存在不符合制片模板的来源表：${invalidNames}`,
+        HttpErrorCode.VALIDATION_ERROR
+      );
+    }
+
+    const dateFilter = this.normalizeInternalMonthlyOutputDateFilter(
+      input.dateFieldName,
+      input.dateFrom,
+      input.dateTo
+    );
+    if (dateFilter) {
+      const incompatibleSources = resolvedSources.filter(
+        (item) => !item.availableDateFields.includes(dateFilter.fieldName)
+      );
+      if (incompatibleSources.length > 0) {
+        const invalidNames = incompatibleSources
+          .map((item) => `${item.baseName}/${item.tableName}`)
+          .join(', ');
+        throw new CustomHttpException(
+          `所选日期字段不适用于以下来源表：${invalidNames}`,
+          HttpErrorCode.VALIDATION_ERROR
+        );
+      }
+    }
+
+    const { rows, sourceRecordCount } = await this.collectProductionBillingRows(
+      resolvedSources,
+      dateFilter
+    );
+
+    // 「始终新建」：直接建一张新请款表。合计金额是公式列、要引用各工序数量/单价列 id，先建基础列再补公式列。
+    const targetTable = await this.tableOpenApiService.createTable(baseId, {
+      name: input.targetTableName,
+      fields: buildProductionBillingBaseFields(),
+      views: DEFAULT_VIEWS,
+      records: [],
+    });
+    await this.ensureProductionBillingTotalFormulaField(targetTable.id);
+    // 分组/Sum 需要全部列的 id（含刚补的合计金额公式列），重新取一次字段表。
+    const billingFields = await this.fieldOpenApiService.getFields(targetTable.id, {
+      filterHidden: false,
+    });
+    await this.applyProductionBillingGrouping(
+      targetTable.id,
+      targetTable.defaultViewId,
+      billingFields
+    );
+    await this.replaceProductionBillingRecords(targetTable.id, rows);
+
+    this.logger.log(
+      `Generated production billing table ${targetTable.id} from ${resolvedSources.length} source tables`
+    );
+
+    return {
+      targetTableId: targetTable.id,
+      targetTableName: targetTable.name,
+      selectedTableCount: resolvedSources.length,
+      generatedRowCount: rows.length,
+      sourceRecordCount,
+    };
+  }
+
+  // 从内部产量统计同一套来源（制片模板源表）按镜头明细生成独立「外包月产清单」。校验/日期筛选与请款表
+  // 一致；区别：只 4 道工序(1原作监/2原/动画/着色)、含传票号与集数、无分类；始终新建、不查找/不覆盖。
+  async generateOutsourceMonthlyList(
+    baseId: string,
+    input: {
+      sourceSpaceId: string;
+      sourceTables: IMonthlyOutputSourceTableRo[];
+      targetTableName: string;
+      dateFieldName?: string;
+      dateFrom?: string;
+      dateTo?: string;
+    }
+  ): Promise<IOutsourceMonthlyListSummary> {
+    const resolvedSources = await this.resolveInternalMonthlyOutputSources(
+      input.sourceSpaceId,
+      input.sourceTables
+    );
+    const invalidSources = resolvedSources.filter((item) => !item.isValid);
+    if (invalidSources.length > 0) {
+      const invalidNames = invalidSources
+        .map((item) => `${item.baseName}/${item.tableName}`)
+        .join(', ');
+      throw new CustomHttpException(
+        `存在不符合制片模板的来源表：${invalidNames}`,
+        HttpErrorCode.VALIDATION_ERROR
+      );
+    }
+
+    const dateFilter = this.normalizeInternalMonthlyOutputDateFilter(
+      input.dateFieldName,
+      input.dateFrom,
+      input.dateTo
+    );
+    if (dateFilter) {
+      const incompatibleSources = resolvedSources.filter(
+        (item) => !item.availableDateFields.includes(dateFilter.fieldName)
+      );
+      if (incompatibleSources.length > 0) {
+        const invalidNames = incompatibleSources
+          .map((item) => `${item.baseName}/${item.tableName}`)
+          .join(', ');
+        throw new CustomHttpException(
+          `所选日期字段不适用于以下来源表：${invalidNames}`,
+          HttpErrorCode.VALIDATION_ERROR
+        );
+      }
+    }
+
+    const { rows, sourceRecordCount } = await this.collectOutsourceMonthlyListRows(
+      resolvedSources,
+      dateFilter
+    );
+
+    // 「始终新建」：直接建一张新清单。金额（元）是公式列、要引用各工序数量/单价列 id，先建基础列再补公式列。
+    const targetTable = await this.tableOpenApiService.createTable(baseId, {
+      name: input.targetTableName,
+      fields: buildOutsourceMonthlyListBaseFields(),
+      views: DEFAULT_VIEWS,
+      records: [],
+    });
+    await this.ensureOutsourceMonthlyListTotalFormulaField(targetTable.id);
+    // 分组/Sum 需要全部列的 id（含刚补的金额公式列），重新取一次字段表。
+    const listFields = await this.fieldOpenApiService.getFields(targetTable.id, {
+      filterHidden: false,
+    });
+    await this.applyOutsourceMonthlyListGrouping(
+      targetTable.id,
+      targetTable.defaultViewId,
+      listFields
+    );
+    await this.replaceOutsourceMonthlyListRecords(targetTable.id, rows);
+
+    this.logger.log(
+      `Generated outsource monthly list table ${targetTable.id} from ${resolvedSources.length} source tables`
     );
 
     return {
@@ -549,6 +805,284 @@ export class StatsService {
     });
 
     return { rows, sourceRecordCount };
+  }
+
+  // 「请款表」取数(全工序版)：每条符合模板的源记录映射成一行，保持 1:1(不后端塌行)。
+  // 各工序数量：卡数工序直接读「X卡数」，张数工序读「X个人计件」(issue #50「按人员计件 sum」口径)。
+  // 集数由镜头号解析；分类读源同名列；备注/各单价人工填留空。视图按镜头号分组 + Sum 完成「按镜头号求和」。
+  // 跳过镜头号为空的占位行，避免生成空白请款行。按 项目名 → 镜头号 排序，输出稳定。
+  private async collectProductionBillingRows(
+    sources: IResolvedMonthlyOutputSource[],
+    dateFilter?: IInternalMonthlyOutputDateFilter
+  ): Promise<{ rows: IProductionBillingRow[]; sourceRecordCount: number }> {
+    const rows: IProductionBillingRow[] = [];
+    let sourceRecordCount = 0;
+
+    for (const source of sources) {
+      const records = await this.readAllRecords(source.tableId);
+      sourceRecordCount += records.length;
+
+      for (const record of records) {
+        const fields = record.fields;
+        if (!this.matchInternalMonthlyOutputDateFilter(fields, dateFilter)) {
+          continue;
+        }
+
+        const shotNo = this.toText(fields[PRODUCTION_TEMPLATE_SHOT_NO_FIELD_NAME]);
+        if (!shotNo) {
+          continue;
+        }
+
+        const counts: Record<string, number> = {};
+        for (const stage of PRODUCTION_BILLING_STAGES) {
+          counts[stage.countFieldName] = this.toNumber(fields[stage.sourceFieldName]);
+        }
+
+        rows.push({
+          shotNo,
+          project: this.toText(fields[PRODUCTION_TEMPLATE_PROJECT_FIELD_NAME]),
+          dispatchDate: this.toText(fields[PRODUCTION_TEMPLATE_DISPATCH_DATE_FIELD_NAME]),
+          episode: this.parseEpisodeFromShotNo(shotNo),
+          category: this.toText(fields[PRODUCTION_TEMPLATE_CATEGORY_FIELD_NAME]),
+          counts,
+          remark: '',
+        });
+      }
+    }
+
+    rows.sort(
+      (a, b) =>
+        a.project.localeCompare(b.project, 'zh-CN') || a.shotNo.localeCompare(b.shotNo, 'zh-CN')
+    );
+
+    return { rows, sourceRecordCount };
+  }
+
+  // 集数从镜头号解析：取第 2 个「_」分隔段(如 DWs3_10_D002 → 10)；解析不出留空兜底。
+  private parseEpisodeFromShotNo(shotNo: string): string {
+    const segments = shotNo.split('_');
+    return segments.length >= 2 ? segments[1].trim() : '';
+  }
+
+  // 合计金额公式列：等各工序数量/单价列建好拿到 id 再建(表达式按 field id 引用)。已存在则跳过。
+  private async ensureProductionBillingTotalFormulaField(tableId: string): Promise<void> {
+    const fields = await this.fieldOpenApiService.getFields(tableId, { filterHidden: false });
+    if (fields.some((field) => field.name === PRODUCTION_BILLING_TOTAL_AMOUNT_FIELD_NAME)) {
+      return;
+    }
+    const idByName = new Map(fields.map((field) => [field.name, field.id]));
+    await this.fieldOpenApiService.createFieldsByRo(tableId, [
+      buildProductionBillingTotalFormulaFieldRo(idByName),
+    ]);
+  }
+
+  // 视图按镜头号分组；各工序数量列 + 合计金额开 Sum 统计(明细保留可展开核查，求和交给分组)。
+  private async applyProductionBillingGrouping(
+    tableId: string,
+    defaultViewId: string | undefined,
+    fields: { id: string; name: string }[]
+  ): Promise<void> {
+    if (!defaultViewId) {
+      return;
+    }
+
+    const fieldIdByName = new Map(fields.map((field) => [field.name, field.id]));
+    const shotFieldId = fieldIdByName.get(PRODUCTION_BILLING_PRIMARY_FIELD_NAME);
+    if (!shotFieldId) {
+      return;
+    }
+
+    await this.viewOpenApiService.setViewProperty(tableId, defaultViewId, 'group', [
+      { fieldId: shotFieldId, order: 'asc' },
+    ]);
+
+    const sumFieldNames = [
+      ...PRODUCTION_BILLING_STAGES.map((stage) => stage.countFieldName),
+      PRODUCTION_BILLING_TOTAL_AMOUNT_FIELD_NAME,
+    ];
+    const columnMeta = sumFieldNames
+      .map((name) => fieldIdByName.get(name))
+      .filter((id): id is string => Boolean(id))
+      .map((fieldId) => ({
+        fieldId,
+        columnMeta: { statisticFunc: StatisticsFunc.Sum },
+      }));
+    if (columnMeta.length > 0) {
+      await this.viewOpenApiService.updateViewColumnMeta(tableId, defaultViewId, columnMeta);
+    }
+  }
+
+  // 写入请款明细(始终新建的空表，只写不删)。合计金额是公式列、不写。
+  private async replaceProductionBillingRecords(
+    tableId: string,
+    rows: IProductionBillingRow[]
+  ): Promise<void> {
+    if (!rows.length) {
+      return;
+    }
+
+    const records = rows.map((row, index) => ({
+      fields: this.buildProductionBillingRecordFields(row, index + 1),
+    }));
+    for (let i = 0; i < records.length; i += CREATE_BATCH_SIZE) {
+      await this.recordOpenApiService.createRecords(tableId, {
+        fieldKeyType: FieldKeyType.Name,
+        typecast: true,
+        records: records.slice(i, i + CREATE_BATCH_SIZE),
+      });
+    }
+  }
+
+  private buildProductionBillingRecordFields(
+    row: IProductionBillingRow,
+    seq: number
+  ): Record<string, unknown> {
+    const fields: Record<string, unknown> = {
+      [PRODUCTION_BILLING_PRIMARY_FIELD_NAME]: row.shotNo,
+      [PRODUCTION_BILLING_SEQ_FIELD_NAME]: seq,
+      [PRODUCTION_BILLING_PROJECT_FIELD_NAME]: row.project,
+      [PRODUCTION_BILLING_DISPATCH_DATE_FIELD_NAME]: row.dispatchDate,
+      [PRODUCTION_BILLING_EPISODE_FIELD_NAME]: row.episode,
+      [PRODUCTION_BILLING_CATEGORY_FIELD_NAME]: row.category,
+      [PRODUCTION_BILLING_REMARK_FIELD_NAME]: row.remark,
+    };
+    for (const stage of PRODUCTION_BILLING_STAGES) {
+      fields[stage.countFieldName] = row.counts[stage.countFieldName] ?? 0;
+    }
+    return fields;
+  }
+
+  private async collectOutsourceMonthlyListRows(
+    sources: IResolvedMonthlyOutputSource[],
+    dateFilter?: IInternalMonthlyOutputDateFilter
+  ): Promise<{ rows: IOutsourceMonthlyListRow[]; sourceRecordCount: number }> {
+    const rows: IOutsourceMonthlyListRow[] = [];
+    let sourceRecordCount = 0;
+
+    for (const source of sources) {
+      const records = await this.readAllRecords(source.tableId);
+      sourceRecordCount += records.length;
+
+      for (const record of records) {
+        const fields = record.fields;
+        if (!this.matchInternalMonthlyOutputDateFilter(fields, dateFilter)) {
+          continue;
+        }
+
+        const shotNo = this.toText(fields[OUTSOURCE_TEMPLATE_SHOT_NO_FIELD_NAME]);
+        if (!shotNo) {
+          continue;
+        }
+
+        const counts: Record<string, number> = {};
+        for (const stage of OUTSOURCE_MONTHLY_LIST_STAGES) {
+          counts[stage.countFieldName] = this.toNumber(fields[stage.sourceFieldName]);
+        }
+
+        rows.push({
+          shotNo,
+          project: this.toText(fields[OUTSOURCE_TEMPLATE_PROJECT_FIELD_NAME]),
+          voucher: this.toText(fields[OUTSOURCE_TEMPLATE_VOUCHER_FIELD_NAME]),
+          dispatchDate: this.toText(fields[OUTSOURCE_TEMPLATE_DISPATCH_DATE_FIELD_NAME]),
+          episode: this.parseEpisodeFromShotNo(shotNo),
+          counts,
+        });
+      }
+    }
+
+    rows.sort(
+      (a, b) =>
+        a.project.localeCompare(b.project, 'zh-CN') || a.shotNo.localeCompare(b.shotNo, 'zh-CN')
+    );
+
+    return { rows, sourceRecordCount };
+  }
+
+  // 金额（元）公式列：等各工序数量/单价列建好拿到 id 再建(表达式按 field id 引用)。已存在则跳过。
+  private async ensureOutsourceMonthlyListTotalFormulaField(tableId: string): Promise<void> {
+    const fields = await this.fieldOpenApiService.getFields(tableId, { filterHidden: false });
+    if (fields.some((field) => field.name === OUTSOURCE_MONTHLY_LIST_TOTAL_AMOUNT_FIELD_NAME)) {
+      return;
+    }
+    const idByName = new Map(fields.map((field) => [field.name, field.id]));
+    await this.fieldOpenApiService.createFieldsByRo(tableId, [
+      buildOutsourceMonthlyListTotalFormulaFieldRo(idByName),
+    ]);
+  }
+
+  // 视图按镜头号分组；各工序数量列 + 金额（元）开 Sum 统计(明细保留可展开核查，求和交给分组)。
+  private async applyOutsourceMonthlyListGrouping(
+    tableId: string,
+    defaultViewId: string | undefined,
+    fields: { id: string; name: string }[]
+  ): Promise<void> {
+    if (!defaultViewId) {
+      return;
+    }
+
+    const fieldIdByName = new Map(fields.map((field) => [field.name, field.id]));
+    const shotFieldId = fieldIdByName.get(OUTSOURCE_MONTHLY_LIST_PRIMARY_FIELD_NAME);
+    if (!shotFieldId) {
+      return;
+    }
+
+    await this.viewOpenApiService.setViewProperty(tableId, defaultViewId, 'group', [
+      { fieldId: shotFieldId, order: 'asc' },
+    ]);
+
+    const sumFieldNames = [
+      ...OUTSOURCE_MONTHLY_LIST_STAGES.map((stage) => stage.countFieldName),
+      OUTSOURCE_MONTHLY_LIST_TOTAL_AMOUNT_FIELD_NAME,
+    ];
+    const columnMeta = sumFieldNames
+      .map((name) => fieldIdByName.get(name))
+      .filter((id): id is string => Boolean(id))
+      .map((fieldId) => ({
+        fieldId,
+        columnMeta: { statisticFunc: StatisticsFunc.Sum },
+      }));
+    if (columnMeta.length > 0) {
+      await this.viewOpenApiService.updateViewColumnMeta(tableId, defaultViewId, columnMeta);
+    }
+  }
+
+  // 写入清单明细(始终新建的空表，只写不删)。金额（元）是公式列；单价/备注/核对人工填，均不写。
+  private async replaceOutsourceMonthlyListRecords(
+    tableId: string,
+    rows: IOutsourceMonthlyListRow[]
+  ): Promise<void> {
+    if (!rows.length) {
+      return;
+    }
+
+    const records = rows.map((row, index) => ({
+      fields: this.buildOutsourceMonthlyListRecordFields(row, index + 1),
+    }));
+    for (let i = 0; i < records.length; i += CREATE_BATCH_SIZE) {
+      await this.recordOpenApiService.createRecords(tableId, {
+        fieldKeyType: FieldKeyType.Name,
+        typecast: true,
+        records: records.slice(i, i + CREATE_BATCH_SIZE),
+      });
+    }
+  }
+
+  private buildOutsourceMonthlyListRecordFields(
+    row: IOutsourceMonthlyListRow,
+    seq: number
+  ): Record<string, unknown> {
+    const fields: Record<string, unknown> = {
+      [OUTSOURCE_MONTHLY_LIST_PRIMARY_FIELD_NAME]: row.shotNo,
+      [OUTSOURCE_MONTHLY_LIST_SEQ_FIELD_NAME]: seq,
+      [OUTSOURCE_MONTHLY_LIST_PROJECT_FIELD_NAME]: row.project,
+      [OUTSOURCE_MONTHLY_LIST_VOUCHER_FIELD_NAME]: row.voucher,
+      [OUTSOURCE_MONTHLY_LIST_DISPATCH_DATE_FIELD_NAME]: row.dispatchDate,
+      [OUTSOURCE_MONTHLY_LIST_EPISODE_FIELD_NAME]: row.episode,
+    };
+    for (const stage of OUTSOURCE_MONTHLY_LIST_STAGES) {
+      fields[stage.countFieldName] = row.counts[stage.countFieldName] ?? 0;
+    }
+    return fields;
   }
 
   // 找到或新建独立「请款表」。合计金额是公式列、引用本表数字列 id，要等基础列建好再单独建。
