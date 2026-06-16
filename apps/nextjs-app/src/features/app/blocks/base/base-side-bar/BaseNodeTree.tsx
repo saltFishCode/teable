@@ -9,7 +9,12 @@ import type {
   IBaseNodeAppResourceMeta,
   IBaseNodeTableResourceMeta,
 } from '@teable/openapi';
-import { BaseNodeResourceType, getFields, updateViewOptions } from '@teable/openapi';
+import {
+  BaseNodeResourceType,
+  createBaseNode,
+  getFields,
+  updateViewOptions,
+} from '@teable/openapi';
 import { LocalStorageKeys, ReactQueryKeys } from '@teable/sdk/config';
 import { useBaseId, useBasePermission, useTables } from '@teable/sdk/hooks';
 import { useConfirm } from '@teable/ui-lib/base/dialog/confirm-modal';
@@ -53,6 +58,7 @@ import { useTableHref } from '../../table-list/useTableHref';
 import { useGridSearchStore } from '../../view/grid/useGridSearchStore';
 import {
   BaseNodeResourceIconMap,
+  cleanParentId,
   getNodeIcon,
   getNodeName,
   getNodeUrl,
@@ -66,6 +72,7 @@ import { BaseNodeMore } from './BaseNodeMore';
 import { BaseNodeShareIndicator, useSharedNodeIds } from './BaseNodeShareIndicator';
 import { BaseNodeStarButton } from './BaseNodeStarButton';
 import {
+  AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY,
   buildProductionTemplateFields,
   PRODUCTION_TEMPLATE_FROZEN_COLUMN_COUNT,
   PRODUCTION_TEMPLATE_FROZEN_FIELD_NAME,
@@ -165,6 +172,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
   const singleTableTemplateText = i18n.language.startsWith('zh')
     ? {
         title: '单表模板',
+        description: '此处为模板表，仅用于编辑模板表头，无法用于后续统计。',
         defaultName: '新模板',
         newTemplate: '新增模板',
         empty: '暂无模板',
@@ -172,6 +180,8 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
       }
     : {
         title: 'Single-table templates',
+        description:
+          'Templates here are only for editing table headers and cannot be used for later statistics.',
         defaultName: 'New template',
         newTemplate: 'New template',
         empty: 'No templates yet',
@@ -204,7 +214,8 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
   const canMoveNode = isEditMode && Boolean(permission?.['base|update']);
   const { sharedNodeIds } = useSharedNodeIds();
 
-  const { isLoading, maxFolderDepth, treeItems, setTreeItems } = useBaseNodeContext();
+  const { isLoading, invalidateMenu, maxFolderDepth, treeItems, setTreeItems } =
+    useBaseNodeContext();
   const fieldRos = useDefaultFields();
   const tables = useTables();
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
@@ -221,6 +232,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
   const treeItemsRef = useRef(treeItems);
   const viewportRef = useRef<HTMLDivElement>(null);
   const focusedNodeIdRef = useRef<string | null>(null);
+  const autoCreateDefaultTemplateStateRef = useRef<'idle' | 'pending' | 'done'>('idle');
   const [selectedItems, setSelectedItems] = useState<string[]>([]);
   const [editingTemplateNodeId, setEditingTemplateNodeId] = useState<string | null>(null);
   const [editingTemplateName, setEditingTemplateName] = useState('');
@@ -497,6 +509,10 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
 
     return hiddenIds;
   }, [singleTableTemplateFolder?.id, treeItems]);
+  const autoAddDefaultTemplateQuery = router.query[AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY];
+  const shouldAutoAddDefaultTemplate = Array.isArray(autoAddDefaultTemplateQuery)
+    ? autoAddDefaultTemplateQuery.includes('1') || autoAddDefaultTemplateQuery.includes('true')
+    : autoAddDefaultTemplateQuery === '1' || autoAddDefaultTemplateQuery === 'true';
 
   const openTableResource = useCallback(
     (tableId: string) => {
@@ -513,18 +529,41 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
     [router, tableHrefMap, tableViewIdsMap]
   );
 
-  const ensureSingleTableTemplateFolder = useCallback(async () => {
+  const createTemplateNodeSilently = useCallback(
+    async (params: Parameters<typeof curdHooks.createNode>[0]) => {
+      const { name: rawName, parentId: rawParentId } = params;
+      const parentId = cleanParentId(rawParentId);
+      const name = rawName ?? t('common:untitled');
+      const nodes = Object.values(treeItemsRef.current);
+      const node = await createBaseNode(baseId, {
+        ...params,
+        parentId,
+        name: getUniqName(
+          name,
+          nodes.map((node) => getNodeName(node))
+        ),
+      }).then((res) => res.data);
+
+      invalidateMenu();
+      return node;
+    },
+    [baseId, invalidateMenu, t]
+  );
+
+  const ensureSingleTableTemplateFolder = useCallback(async (silent?: boolean) => {
     const existingFolder = getSingleTableTemplateFolder(treeItemsRef.current);
     if (existingFolder) {
       return existingFolder;
     }
 
-    return await curdHooks.createNode({
+    const createNodeFn = silent ? createTemplateNodeSilently : curdHooks.createNode;
+
+    return await createNodeFn({
       resourceType: BaseNodeResourceType.Folder,
       parentId: ROOT_ID,
       name: SINGLE_TABLE_TEMPLATE_FOLDER_NAME,
     });
-  }, [curdHooks]);
+  }, [createTemplateNodeSilently, curdHooks]);
 
   const createSingleTableTemplate = useCallback(async () => {
     const folder = await ensureSingleTableTemplateFolder();
@@ -568,13 +607,15 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
     []
   );
 
-  const createDefaultProductionTemplate = useCallback(async () => {
-    const folder = await ensureSingleTableTemplateFolder();
+  const createDefaultProductionTemplate = useCallback(async (silent?: boolean) => {
+    const folder = await ensureSingleTableTemplateFolder(silent);
     if (!folder) {
       return;
     }
 
-    const templateNode = await curdHooks.createNode({
+    const createNodeFn = silent ? createTemplateNodeSilently : curdHooks.createNode;
+
+    const templateNode = await createNodeFn({
       resourceType: BaseNodeResourceType.Table,
       parentId: folder.id,
       fields: buildProductionTemplateFields(),
@@ -582,7 +623,43 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
       name: DEFAULT_PRODUCTION_TEMPLATE_NAME,
     });
     await applyProductionTemplateFreeze(templateNode);
-  }, [applyProductionTemplateFreeze, curdHooks, ensureSingleTableTemplateFolder, tTable]);
+  }, [
+    applyProductionTemplateFreeze,
+    createTemplateNodeSilently,
+    curdHooks,
+    ensureSingleTableTemplateFolder,
+    tTable,
+  ]);
+
+  useEffect(() => {
+    if (!shouldAutoAddDefaultTemplate || isLoading || !canCreateTable) {
+      return;
+    }
+
+    if (hasDefaultProductionTemplate) {
+      autoCreateDefaultTemplateStateRef.current = 'done';
+      return;
+    }
+
+    if (autoCreateDefaultTemplateStateRef.current !== 'idle') {
+      return;
+    }
+
+    autoCreateDefaultTemplateStateRef.current = 'pending';
+    void createDefaultProductionTemplate(true)
+      .then(() => {
+        autoCreateDefaultTemplateStateRef.current = 'done';
+      })
+      .catch(() => {
+        autoCreateDefaultTemplateStateRef.current = 'idle';
+      });
+  }, [
+    canCreateTable,
+    createDefaultProductionTemplate,
+    hasDefaultProductionTemplate,
+    isLoading,
+    shouldAutoAddDefaultTemplate,
+  ]);
 
   const createTableFromSingleTemplate = useCallback(
     async (template: (typeof singleTableTemplates)[number]) => {
@@ -1156,9 +1233,12 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
   return (
     <>
       {isEditMode && canCreateTable && (
-        <div className="flex w-full flex-col gap-2 px-4 pb-2 pt-4">
+        <div className="mx-4 mb-2 mt-4 flex w-auto flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-3">
           <div className="text-xs font-medium text-muted-foreground">
             {singleTableTemplateText.title}
+          </div>
+          <div className="text-xs leading-5 text-muted-foreground">
+            {singleTableTemplateText.description}
           </div>
           <div className="flex gap-2">
             <Button

@@ -29,6 +29,7 @@ import { SpaceRenaming } from '../../components/space/SpaceRenaming';
 import { useIsCloud } from '../../hooks/useIsCloud';
 import { useSetting } from '../../hooks/useSetting';
 import { useTemplateMonitor } from '../base/duplicate/useTemplateMonitor';
+import { AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY } from '../base/base-side-bar/singleTableTemplate';
 import { BaseList } from './BaseList';
 import { StarButton } from './space-side-bar/StarButton';
 import { useBaseList } from './useBaseList';
@@ -104,7 +105,7 @@ export const SpaceInnerPage: React.FC = () => {
     onSuccess: ({ data }) => {
       router.push({
         pathname: '/base/[baseId]',
-        query: { baseId: data.id },
+        query: { baseId: data.id, [AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY]: '1' },
       });
     },
   });

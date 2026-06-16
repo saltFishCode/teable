@@ -1,4 +1,9 @@
-import { FieldType, type IFieldRo } from '@teable/core';
+import {
+  defaultDatetimeFormatting,
+  FieldType,
+  TimeFormatting,
+  type IFieldRo,
+} from '@teable/core';
 import { BaseNodeResourceType } from '@teable/openapi';
 import { getNodeName, ROOT_ID } from '../base-node/hooks';
 import type { TreeItemData } from '../base-node/hooks';
@@ -7,6 +12,7 @@ export const SINGLE_TABLE_TEMPLATE_FOLDER_NAME = 'Table Templates';
 export const DEFAULT_PRODUCTION_TEMPLATE_NAME = '制片模板';
 export const PRODUCTION_TEMPLATE_FROZEN_COLUMN_COUNT = 6;
 export const PRODUCTION_TEMPLATE_FROZEN_FIELD_NAME = '镜头号';
+export const AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY = 'autoAddDefaultTemplate';
 
 export type SingleTableTemplateItem = {
   nodeId: string;
@@ -84,6 +90,13 @@ const createDateField = (name: string, extra?: Partial<IFieldRo>): IFieldRo => (
   ...extra,
 });
 
+const default24HourDateFieldOptions: IFieldRo['options'] = {
+  formatting: {
+    ...defaultDatetimeFormatting,
+    time: TimeFormatting.Hour24,
+  },
+};
+
 const createLongTextField = (name: string): IFieldRo => ({
   name,
   type: FieldType.LongText,
@@ -104,10 +117,10 @@ const createSettlementStatusField = (name: string): IFieldRo => ({
 export const buildProductionTemplateFields = (): IFieldRo[] => [
   { name: '序号', type: FieldType.Number, isPrimary: true, options: { formatting: { type: 'decimal', precision: 0 } } } as IFieldRo,
   createTextField('项目名'),
-  createDateField('下发日期'),
+  createDateField('下发日期', { options: default24HourDateFieldOptions }),
   createTextField('分类'),
   createTextField('传票'),
-  createDateField('纳期'),
+  createDateField('纳期', { options: default24HourDateFieldOptions }),
   createTextField(PRODUCTION_TEMPLATE_FROZEN_FIELD_NAME),
 
   createDateField('一原纳期'),
@@ -151,25 +164,25 @@ export const buildProductionTemplateFields = (): IFieldRo[] => [
   createNumberField('动画张数'),
   createTextField('动画等级'),
   createTextField('动画人员'),
+  createLongTextField('动画备注'),
   createNumberField('动画个人计件'),
+  createProductionStatusField('动画制作状态'),
+  createSettlementStatusField('动画结算状态'),
   createNumberField('动检张数'),
   createTextField('动检人员'),
   createProductionStatusField('动检状态'),
-  createProductionStatusField('动画制作状态'),
-  createSettlementStatusField('动画结算状态'),
-  createLongTextField('动画备注'),
 
   createDateField('上色纳期'),
   createNumberField('上色张数'),
   createTextField('上色等级'),
   createTextField('上色人员'),
+  createLongTextField('上色备注'),
   createNumberField('上色个人计件'),
+  createProductionStatusField('上色制作状态'),
+  createSettlementStatusField('上色结算状态'),
   createNumberField('色检张数'),
   createTextField('色检人员'),
   createProductionStatusField('色检状态'),
-  createProductionStatusField('上色制作状态'),
-  createSettlementStatusField('上色结算状态'),
-  createLongTextField('上色备注'),
 
   createTextField('提交制片'),
 ];

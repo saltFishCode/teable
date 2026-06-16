@@ -32,6 +32,7 @@ import { useRouter } from 'next/router';
 import { useTranslation } from 'next-i18next';
 import { type FC, useState, useMemo } from 'react';
 import { useSetting } from '@/features/app/hooks/useSetting';
+import { AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY } from '@/features/app/blocks/base/base-side-bar/singleTableTemplate';
 import { SpaceItem } from './SpaceItem';
 
 export const SpaceList: FC = () => {
@@ -74,6 +75,7 @@ export const SpaceList: FC = () => {
         pathname: '/base/[baseId]',
         query: {
           baseId: data.data.id,
+          [AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY]: '1',
         },
       });
     },

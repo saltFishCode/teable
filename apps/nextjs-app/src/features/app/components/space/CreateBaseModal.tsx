@@ -15,6 +15,7 @@ import { useTranslation } from 'next-i18next';
 import type { ReactNode } from 'react';
 import { spaceConfig } from '@/features/i18n/space.config';
 import { useBaseList } from '../../blocks/space/useBaseList';
+import { AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY } from '../../blocks/base/base-side-bar/singleTableTemplate';
 import { TemplateModal } from './template';
 import { TemplateContext } from './template/context';
 
@@ -34,7 +35,7 @@ export const CreateBaseModalTrigger = ({
     onSuccess: ({ data }) => {
       router.push({
         pathname: '/base/[baseId]',
-        query: { baseId: data.id },
+        query: { baseId: data.id, [AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY]: '1' },
       });
     },
   });

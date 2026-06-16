@@ -16,6 +16,7 @@ import { useRouter } from 'next/router';
 import { useTranslation } from 'next-i18next';
 import { ChangelogNotification } from '@/components/changelog';
 import { SpaceInnerTrashModal } from '@/features/app/blocks/trash/SpaceInnerTrashModal';
+import { AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY } from '@/features/app/blocks/base/base-side-bar/singleTableTemplate';
 import { TemplateModal } from '@/features/app/components/space/template';
 import { TemplateContext } from '@/features/app/components/space/template/context';
 import { spaceConfig } from '@/features/i18n/space.config';
@@ -45,7 +46,7 @@ export const SpaceInnerSideBar = (props: {
     onSuccess: ({ data }) => {
       router.push({
         pathname: '/base/[baseId]',
-        query: { baseId: data.id },
+        query: { baseId: data.id, [AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY]: '1' },
       });
     },
   });

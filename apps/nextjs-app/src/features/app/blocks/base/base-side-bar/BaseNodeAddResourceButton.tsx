@@ -224,6 +224,7 @@ export const BaseNodeAddResourceButton = (props: BaseNodeAddResourceButtonProps)
   const ImportTableMenuItems = () => {
     if (!canCreateTable) return null;
     if (parentId && parentId !== ROOT_ID) return null;
+    return null;
     return (
       <>
         <DropdownMenuSeparator />

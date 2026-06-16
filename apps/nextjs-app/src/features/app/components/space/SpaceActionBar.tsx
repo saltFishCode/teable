@@ -16,6 +16,7 @@ import { useTranslation } from 'next-i18next';
 import React, { useMemo } from 'react';
 import { GUIDE_CREATE_BASE } from '@/components/Guide';
 import { spaceConfig } from '@/features/i18n/space.config';
+import { AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY } from '../../blocks/base/base-side-bar/singleTableTemplate';
 import { SpaceActionTrigger } from '../../blocks/space/component/SpaceActionTrigger';
 import { UploadPanelDialog } from '../../blocks/space/component/upload-panel';
 import { useBaseList } from '../../blocks/space/useBaseList';
@@ -58,7 +59,7 @@ export const SpaceActionBar: React.FC<ActionBarProps> = (props) => {
     onSuccess: ({ data }) => {
       router.push({
         pathname: '/base/[baseId]',
-        query: { baseId: data.id },
+        query: { baseId: data.id, [AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY]: '1' },
       });
     },
   });

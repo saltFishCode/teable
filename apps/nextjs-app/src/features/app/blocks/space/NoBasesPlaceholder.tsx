@@ -11,6 +11,7 @@ import { useRouter } from 'next/router';
 import { useTranslation } from 'next-i18next';
 import type { FC } from 'react';
 import { spaceConfig } from '@/features/i18n/space.config';
+import { AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY } from '../base/base-side-bar/singleTableTemplate';
 import { useBaseList } from './useBaseList';
 
 interface INoBasesPlaceholderProps {
@@ -33,7 +34,7 @@ export const NoBasesPlaceholder: FC<INoBasesPlaceholderProps> = ({ space }) => {
     onSuccess: ({ data }) => {
       router.push({
         pathname: '/base/[baseId]',
-        query: { baseId: data.id },
+        query: { baseId: data.id, [AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY]: '1' },
       });
     },
   });
