@@ -39,7 +39,7 @@ import {
   TooltipTrigger,
 } from '@teable/ui-lib/shadcn/ui/tooltip';
 import { Tree, TreeDragLine, TreeItem, TreeItemLabel } from '@teable/ui-lib/shadcn/ui/tree';
-import { Check, ChevronDownIcon, CopyPlus, Pencil, ShieldCheck, Trash, X } from 'lucide-react';
+import { Check, ChevronDownIcon, Copy, CopyPlus, Pencil, ShieldCheck, Trash, X } from 'lucide-react';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'next-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -177,6 +177,15 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
         newTemplate: '新增模板',
         empty: '暂无模板',
         addDefaultTemplate: '添加默认模板',
+        newTemplateHint: '新增空白模板',
+        addDefaultTemplateHint: '添加默认模板',
+        openTemplateHint: '打开模板',
+        saveRenameHint: '保存模板名称',
+        cancelRenameHint: '取消重命名',
+        renameTemplateHint: '重命名模板',
+        duplicateTemplateHint: '复制模板',
+        createTableFromTemplateHint: '从模板新增表',
+        deleteTemplateHint: '删除模板',
       }
     : {
         title: 'Single-table templates',
@@ -186,6 +195,15 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
         newTemplate: 'New template',
         empty: 'No templates yet',
         addDefaultTemplate: 'Add default template',
+        newTemplateHint: 'Create blank template',
+        addDefaultTemplateHint: 'Add default template',
+        openTemplateHint: 'Open template',
+        saveRenameHint: 'Save template name',
+        cancelRenameHint: 'Cancel rename',
+        renameTemplateHint: 'Rename template',
+        duplicateTemplateHint: 'Duplicate template',
+        createTableFromTemplateHint: 'Create table from template',
+        deleteTemplateHint: 'Delete template',
       };
   const baseId = useBaseId() as string;
   const router = useRouter();
@@ -681,6 +699,19 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
     [createSuccefulyCallback, curdHooks, singleTableTemplateFolder?.id, tables]
   );
 
+  const duplicateSingleTableTemplate = useCallback(
+    async (template: (typeof singleTableTemplates)[number]) => {
+      await curdHooks.duplicateNode(template.nodeId, {
+        name: getUniqName(
+          template.name,
+          singleTableTemplates.map((item) => item.name)
+        ),
+        includeRecords: false,
+      });
+    },
+    [curdHooks, singleTableTemplates]
+  );
+
   const startRenameTemplate = useCallback((template: (typeof singleTableTemplates)[number]) => {
     setEditingTemplateNodeId(template.nodeId);
     setEditingTemplateName(template.name);
@@ -937,6 +968,15 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
         </div>
       );
     }
+  };
+
+  const renderTemplateTooltip = (trigger: React.ReactNode, content: string) => {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>{trigger}</TooltipTrigger>
+        <TooltipContent side="top">{content}</TooltipContent>
+      </Tooltip>
+    );
   };
 
   const renderViewTree = () => {
@@ -1233,126 +1273,161 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
   return (
     <>
       {isEditMode && canCreateTable && (
-        <div className="mx-4 mb-2 mt-4 flex w-auto flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-3">
-          <div className="text-xs font-medium text-muted-foreground">
-            {singleTableTemplateText.title}
-          </div>
-          <div className="text-xs leading-5 text-muted-foreground">
-            {singleTableTemplateText.description}
-          </div>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="xs"
-              className="flex-1 justify-start"
-              onClick={() => void createSingleTableTemplate()}
-            >
-              <Table2 className="size-4" />
-              <span className="truncate">{singleTableTemplateText.newTemplate}</span>
-            </Button>
-            {!hasDefaultProductionTemplate && (
-              <Button
-                variant="outline"
-                size="xs"
-                className="flex-1 justify-start"
-                onClick={() => void createDefaultProductionTemplate()}
-              >
-                <Table2 className="size-4" />
-                <span className="truncate">{singleTableTemplateText.addDefaultTemplate}</span>
-              </Button>
-            )}
-          </div>
-          {singleTableTemplates.length > 0 ? (
-            <div className="flex flex-col gap-1">
-              {singleTableTemplates.map((template) => (
-                <div key={template.nodeId} className="flex items-center gap-1">
-                  {editingTemplateNodeId === template.nodeId ? (
-                    <div className="flex h-7 flex-1 items-center gap-1 rounded-md border bg-background px-2">
-                      <Table2 className="size-4 shrink-0 text-muted-foreground" />
-                      <Input
-                        value={editingTemplateName}
-                        onChange={(e) => setEditingTemplateName(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            void submitRenameTemplate();
-                          }
-                          if (e.key === 'Escape') {
-                            cancelRenameTemplate();
-                          }
-                        }}
-                        autoFocus
-                        className="h-6 border-0 px-0 text-xs shadow-none focus-visible:ring-0"
-                      />
-                    </div>
-                  ) : (
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      className="h-7 flex-1 justify-start overflow-hidden"
-                      onClick={() => openTableResource(template.resourceId)}
-                    >
-                      <Table2 className="size-4 shrink-0" />
-                      <span className="truncate" title={template.name}>
-                        {template.name}
-                      </span>
-                    </Button>
-                  )}
-                  {editingTemplateNodeId === template.nodeId ? (
-                    <>
-                      <Button
-                        variant="outline"
-                        size="icon-xs"
-                        className="shrink-0"
-                        onClick={() => void submitRenameTemplate()}
-                      >
-                        <Check className="size-3.5" />
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="icon-xs"
-                        className="shrink-0"
-                        onClick={cancelRenameTemplate}
-                      >
-                        <X className="size-3.5" />
-                      </Button>
-                    </>
-                  ) : (
-                    <Button
-                      variant="outline"
-                      size="icon-xs"
-                      className="shrink-0"
-                      onClick={() => startRenameTemplate(template)}
-                    >
-                      <Pencil className="size-3.5" />
-                    </Button>
-                  )}
+        <TooltipProvider>
+          <div className="mx-4 mb-2 mt-4 flex w-auto flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50/80 p-3">
+            <div className="text-xs font-medium text-muted-foreground">
+              {singleTableTemplateText.title}
+            </div>
+            <div className="text-xs leading-5 text-muted-foreground">
+              {singleTableTemplateText.description}
+            </div>
+            <div className="flex gap-2">
+              {renderTemplateTooltip(
+                <Button
+                  variant="outline"
+                  size="xs"
+                  className="flex-1 justify-start"
+                  onClick={() => void createSingleTableTemplate()}
+                >
+                  <Table2 className="size-4" />
+                  <span className="truncate">{singleTableTemplateText.newTemplate}</span>
+                </Button>,
+                singleTableTemplateText.newTemplateHint
+              )}
+              {!hasDefaultProductionTemplate &&
+                renderTemplateTooltip(
                   <Button
                     variant="outline"
-                    size="icon-xs"
-                    className="shrink-0"
-                    onClick={() => void createTableFromSingleTemplate(template)}
+                    size="xs"
+                    className="flex-1 justify-start"
+                    onClick={() => void createDefaultProductionTemplate()}
                   >
-                    <CopyPlus className="size-3.5" />
-                  </Button>
-                  {canDeleteTable && (
-                    <Button
-                      variant="outline"
-                      size="icon-xs"
-                      className="shrink-0"
-                      onClick={() => void deleteTemplate(template)}
-                    >
-                      <Trash className="size-3.5" />
-                    </Button>
-                  )}
-                </div>
-              ))}
+                    <Table2 className="size-4" />
+                    <span className="truncate">{singleTableTemplateText.addDefaultTemplate}</span>
+                  </Button>,
+                  singleTableTemplateText.addDefaultTemplateHint
+                )}
             </div>
-          ) : (
-            <div className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
-              {singleTableTemplateText.empty}
-            </div>
-          )}
-        </div>
+            {singleTableTemplates.length > 0 ? (
+              <div className="flex flex-col gap-1">
+                {singleTableTemplates.map((template) => (
+                  <div key={template.nodeId} className="flex items-center gap-1">
+                    {editingTemplateNodeId === template.nodeId ? (
+                      <div className="flex h-7 flex-1 items-center gap-1 rounded-md border bg-background px-2">
+                        <Table2 className="size-4 shrink-0 text-muted-foreground" />
+                        <Input
+                          value={editingTemplateName}
+                          onChange={(e) => setEditingTemplateName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              void submitRenameTemplate();
+                            }
+                            if (e.key === 'Escape') {
+                              cancelRenameTemplate();
+                            }
+                          }}
+                          autoFocus
+                          className="h-6 border-0 px-0 text-xs shadow-none focus-visible:ring-0"
+                        />
+                      </div>
+                    ) : (
+                      renderTemplateTooltip(
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          className="h-7 flex-1 justify-start overflow-hidden"
+                          onClick={() => openTableResource(template.resourceId)}
+                        >
+                          <Table2 className="size-4 shrink-0" />
+                          <span className="truncate" title={template.name}>
+                            {template.name}
+                          </span>
+                        </Button>,
+                        singleTableTemplateText.openTemplateHint
+                      )
+                    )}
+                    {editingTemplateNodeId === template.nodeId ? (
+                      <>
+                        {renderTemplateTooltip(
+                          <Button
+                            variant="outline"
+                            size="icon-xs"
+                            className="shrink-0"
+                            onClick={() => void submitRenameTemplate()}
+                          >
+                            <Check className="size-3.5" />
+                          </Button>,
+                          singleTableTemplateText.saveRenameHint
+                        )}
+                        {renderTemplateTooltip(
+                          <Button
+                            variant="outline"
+                            size="icon-xs"
+                            className="shrink-0"
+                            onClick={cancelRenameTemplate}
+                          >
+                            <X className="size-3.5" />
+                          </Button>,
+                          singleTableTemplateText.cancelRenameHint
+                        )}
+                      </>
+                    ) : (
+                      renderTemplateTooltip(
+                        <Button
+                          variant="outline"
+                          size="icon-xs"
+                          className="shrink-0"
+                          onClick={() => startRenameTemplate(template)}
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>,
+                        singleTableTemplateText.renameTemplateHint
+                      )
+                    )}
+                    {renderTemplateTooltip(
+                      <Button
+                        variant="outline"
+                        size="icon-xs"
+                        className="shrink-0"
+                        onClick={() => void duplicateSingleTableTemplate(template)}
+                      >
+                        <Copy className="size-3.5" />
+                      </Button>,
+                      singleTableTemplateText.duplicateTemplateHint
+                    )}
+                    {renderTemplateTooltip(
+                      <Button
+                        variant="outline"
+                        size="icon-xs"
+                        className="shrink-0"
+                        onClick={() => void createTableFromSingleTemplate(template)}
+                      >
+                        <CopyPlus className="size-3.5" />
+                      </Button>,
+                      singleTableTemplateText.createTableFromTemplateHint
+                    )}
+                    {canDeleteTable &&
+                      renderTemplateTooltip(
+                        <Button
+                          variant="outline"
+                          size="icon-xs"
+                          className="shrink-0"
+                          onClick={() => void deleteTemplate(template)}
+                        >
+                          <Trash className="size-3.5" />
+                        </Button>,
+                        singleTableTemplateText.deleteTemplateHint
+                      )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
+                {singleTableTemplateText.empty}
+              </div>
+            )}
+          </div>
+        </TooltipProvider>
       )}
       {canCreateResource && (
         <div className="flex w-full flex-col px-4 pb-2 pt-4">

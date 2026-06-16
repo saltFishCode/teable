@@ -4804,6 +4804,8 @@ export type I18nTranslations = {
             "duplicateRecords": string;
             "duplicateField": string;
             "downloadAllAttachments": string;
+            "rowColor": string;
+            "rowColorClear": string;
         };
         "connection": {
             "title": string;

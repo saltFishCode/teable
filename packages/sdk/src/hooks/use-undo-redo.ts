@@ -18,7 +18,7 @@ export const useUndoRedo = () => {
   const { t } = useTranslation();
   const performUndo = useCallback(async () => {
     if (!tableId) {
-      toast('nothing to undo');
+      toast.info(t('undoRedo.nothingToUndo'));
       return;
     }
     const toastId = toast.loading(t('undoRedo.undoing'), { duration: Infinity });
@@ -40,7 +40,8 @@ export const useUndoRedo = () => {
         return;
       }
       if (res.data.status === 'empty') {
-        toast(t('undoRedo.nothingToUndo'), { id: toastId, duration: 1500 });
+        toast.dismiss(toastId);
+        toast.info(t('undoRedo.nothingToUndo'), { duration: 1500 });
         return;
       }
       throw new Error(res.data.errorMessage);
@@ -53,7 +54,7 @@ export const useUndoRedo = () => {
 
   const performRedo = useCallback(async () => {
     if (!tableId) {
-      toast('nothing to redo');
+      toast.info(t('undoRedo.nothingToRedo'));
       return;
     }
 
@@ -76,7 +77,8 @@ export const useUndoRedo = () => {
         return;
       }
       if (res.data.status === 'empty') {
-        toast(t('undoRedo.nothingToRedo'), { id: toastId, duration: 1500 });
+        toast.dismiss(toastId);
+        toast.info(t('undoRedo.nothingToRedo'), { duration: 1500 });
         return;
       }
       throw new Error(res.data.errorMessage);
