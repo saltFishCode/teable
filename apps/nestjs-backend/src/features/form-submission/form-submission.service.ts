@@ -326,19 +326,38 @@ export class FormSubmissionService {
 
   // 「初始化模板列」：给制片模板每工序补建「纳期」(日期)+「产物」(附件)，共 12 列。幂等：已存在跳过。
   async initTemplateColumns(tableId: string): Promise<IWorkOrderInitColumnsResult> {
-    const existing = await this.getFieldNames(tableId);
     const columns = buildWorkOrderTemplateColumns();
-    const missing = columns.filter((column) => !existing.has(column.name as string));
+    const before = await this.getFieldNames(tableId);
+    const toCreate = columns.filter((column) => !before.has(column.name as string));
     const skipped = columns
-      .filter((column) => existing.has(column.name as string))
+      .filter((column) => before.has(column.name as string))
       .map((column) => column.name as string);
-    if (missing.length > 0) {
-      await this.fieldOpenApiService.createFieldsByRo(tableId, missing);
+
+    // 逐列创建：一次性「批量混建」含附件的多列时，底层会把附件(多值)列静默丢弃(实测元数据与物理列都不落库)；
+    // 单列创建与 UI「新增字段」同路径，可靠。
+    for (const column of toCreate) {
+      try {
+        await this.fieldOpenApiService.createFieldsByRo(tableId, [column]);
+      } catch (error) {
+        this.logger.error(`创建列「${column.name as string}」失败: ${String(error)}`);
+      }
     }
-    return {
-      created: missing.map((column) => column.name as string),
-      skipped,
-    };
+
+    // 以实际再读到的字段为准，绝不按「请求数」假报成功。
+    const after = await this.getFieldNames(tableId);
+    const created = toCreate
+      .filter((column) => after.has(column.name as string))
+      .map((column) => column.name as string);
+    const failed = toCreate
+      .filter((column) => !after.has(column.name as string))
+      .map((column) => column.name as string);
+    if (failed.length > 0) {
+      throw new CustomHttpException(
+        `以下列创建失败，请重试或手动添加：${failed.join('、')}`,
+        HttpErrorCode.VALIDATION_ERROR
+      );
+    }
+    return { created, skipped };
   }
 
   private async getFieldNames(tableId: string): Promise<Set<string>> {
