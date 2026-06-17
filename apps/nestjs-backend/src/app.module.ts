@@ -41,6 +41,7 @@ import { SelectionModule } from './features/selection/selection.module';
 import { AdminOpenApiModule } from './features/setting/open-api/admin-open-api.module';
 import { SettingOpenApiModule } from './features/setting/open-api/setting-open-api.module';
 import { BaseShareModule } from './features/base-share/base-share.module';
+import { FormSubmissionModule } from './features/form-submission/form-submission.module';
 import { ShareModule } from './features/share/share.module';
 import { SpaceModule } from './features/space/space.module';
 import { StatsModule } from './features/stats/stats.module';
@@ -150,6 +151,7 @@ export const appModules = {
     V2Module,
     ZipImportModule,
     StatsModule,
+    FormSubmissionModule,
   ],
   providers: [InitBootstrapProvider],
 };

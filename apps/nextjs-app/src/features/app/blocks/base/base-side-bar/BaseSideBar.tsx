@@ -3,6 +3,7 @@ import { useBase } from '@teable/sdk/hooks';
 import { ChangelogNotification } from '@/components/changelog';
 import { BaseNodeTree } from './BaseNodeTree';
 import { BasePageRouter } from './BasePageRouter';
+import { BaseSidebarFormSubmitButton } from './BaseSidebarFormSubmitButton';
 import { BaseSidebarStatsGenerateButton } from './BaseSidebarStatsGenerateButton';
 
 export const BaseSideBar = (props: {
@@ -15,6 +16,7 @@ export const BaseSideBar = (props: {
       <BasePageRouter />
       <div className="px-3">
         <BaseSidebarStatsGenerateButton />
+        <BaseSidebarFormSubmitButton />
       </div>
       {/* <TableList /> */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
