@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { IAttachmentCellValue } from '@teable/core';
 import { Role } from '@teable/core';
-import { axios, getTableList } from '@teable/openapi';
+import { axios, BaseNodeResourceType, getBaseNodeTree, getTableList } from '@teable/openapi';
 import { AttachmentManager } from '@teable/sdk/components';
 import { UploadAttachment } from '@teable/sdk/components/editor/attachment/upload-attachment/UploadAttachment';
 import { useBase, useSession } from '@teable/sdk/hooks';
@@ -24,6 +24,8 @@ import {
 } from '@teable/ui-lib/shadcn';
 import { toast } from '@teable/ui-lib/shadcn/ui/sonner';
 import { useEffect, useMemo, useState } from 'react';
+import { SINGLE_TABLE_TEMPLATE_FOLDER_NAME } from '@/features/app/blocks/base/base-side-bar/singleTableTemplate';
+import { TemplateTablePicker, type ITemplateTableItem } from './TemplateTablePicker';
 
 interface IFormSubmitDialogProps {
   open: boolean;
@@ -61,6 +63,55 @@ interface IWorkOrderInitColumnsResult {
   created: string[];
   skipped: string[];
 }
+
+interface IWorkOrderTableValidation {
+  tableId: string;
+  name: string;
+  isValid: boolean;
+  missingRequiredFields: string[];
+  matchedStageCount: number;
+  availableDateFields: string[];
+  missingTemplateColumns: string[];
+}
+
+// 加载当前 base 的表 + 校验 + 「单表模板」标记，合并成选择器需要的列表（复用统计生成的 nodeTree 判定逻辑）。
+const loadTemplateTables = async (baseId: string): Promise<ITemplateTableItem[]> => {
+  const [tableList, nodeTree, validation] = await Promise.all([
+    getTableList(baseId),
+    getBaseNodeTree(baseId).catch(() => undefined),
+    axios
+      .post<IWorkOrderTableValidation[]>(`/form-submission/${baseId}/validate-tables`)
+      .then((res) => res.data),
+  ]);
+  const templateFolderId = nodeTree?.data.nodes.find(
+    (node) =>
+      node.resourceType === BaseNodeResourceType.Folder &&
+      node.parentId == null &&
+      node.resourceMeta.name === SINGLE_TABLE_TEMPLATE_FOLDER_NAME
+  )?.id;
+  const templateTableIds = new Set(
+    nodeTree?.data.nodes
+      .filter(
+        (node) =>
+          node.resourceType === BaseNodeResourceType.Table && node.parentId === templateFolderId
+      )
+      .map((node) => node.resourceId) ?? []
+  );
+  const validationById = new Map(validation.map((item) => [item.tableId, item]));
+  return tableList.data.map((table): ITemplateTableItem => {
+    const found = validationById.get(table.id);
+    return {
+      tableId: table.id,
+      tableName: table.name,
+      isSingleTableTemplate: templateTableIds.has(table.id),
+      isValid: found?.isValid ?? false,
+      missingRequiredFields: found?.missingRequiredFields ?? ['校验不可用'],
+      matchedStageCount: found?.matchedStageCount ?? 0,
+      availableDateFields: found?.availableDateFields ?? [],
+      missingTemplateColumns: found?.missingTemplateColumns ?? [],
+    };
+  });
+};
 
 // 由 options/lookup 与当前选择推导出级联选项与回显数据（抽出以降低组件复杂度）。
 const deriveSelections = (
@@ -131,7 +182,7 @@ export const FormSubmitDialog: React.FC<IFormSubmitDialogProps> = ({ open, onOpe
 
   const tablesQuery = useQuery({
     queryKey: ['form-submission-tables', base.id],
-    queryFn: () => getTableList(base.id).then((res) => res.data),
+    queryFn: () => loadTemplateTables(base.id),
     enabled: open,
   });
 
@@ -173,14 +224,16 @@ export const FormSubmitDialog: React.FC<IFormSubmitDialogProps> = ({ open, onOpe
           tableId,
         })
         .then((res) => res.data),
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
+      // 补全后表的「缺列」状态会变,刷新校验列表让标签更新。
+      await queryClient.invalidateQueries({ queryKey: ['form-submission-tables', base.id] });
       toast.success(
-        `初始化模板列完成：新建 ${data.created.length} 列，已存在 ${data.skipped.length} 列`
+        `补全缺失模板列完成：新建 ${data.created.length} 列，已存在 ${data.skipped.length} 列`
       );
     },
     onError: (error: unknown) => {
       const message = error instanceof Error ? error.message : '未知错误';
-      toast.error(`初始化模板列失败：${message}`);
+      toast.error(`补全缺失模板列失败：${message}`);
     },
   });
 
@@ -222,28 +275,12 @@ export const FormSubmitDialog: React.FC<IFormSubmitDialogProps> = ({ open, onOpe
         </DialogHeader>
 
         <div className="flex-1 space-y-4 overflow-y-auto px-1">
-          {/* 制片模板表 */}
+          {/* 制片模板表（复用统计生成的校验卡片，单选当前库的表，不合格的禁选） */}
           <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">制片模板表</Label>
-            <div className="flex items-center gap-2">
-              <Select
-                value={tableId}
-                onValueChange={(value) => {
-                  setTableId(value);
-                  resetFromProject();
-                }}
-              >
-                <SelectTrigger className="bg-background">
-                  <SelectValue placeholder="请选择制片模板表" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(tablesQuery.data ?? []).map((table) => (
-                    <SelectItem key={table.id} value={table.id}>
-                      {table.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div className="flex items-center justify-between">
+              <Label className="text-xs text-muted-foreground">
+                制片模板表 <span className="font-normal">· 自动校验,不合格的禁选</span>
+              </Label>
               {isOwnerOrCreator && (
                 <Button
                   variant="outline"
@@ -251,10 +288,24 @@ export const FormSubmitDialog: React.FC<IFormSubmitDialogProps> = ({ open, onOpe
                   disabled={!tableId || initMutation.isPending}
                   onClick={() => initMutation.mutate()}
                 >
-                  初始化模板列
+                  {initMutation.isPending ? '补全中…' : '补全缺失模板列'}
                 </Button>
               )}
             </div>
+            {tablesQuery.isFetching ? (
+              <div className="rounded-md border p-4 text-center text-sm text-muted-foreground">
+                加载中…
+              </div>
+            ) : (
+              <TemplateTablePicker
+                tables={tablesQuery.data ?? []}
+                value={tableId}
+                onChange={(id) => {
+                  setTableId(id);
+                  resetFromProject();
+                }}
+              />
+            )}
           </div>
 
           {/* 级联：项目 → 下发日期 → 镜头号 */}

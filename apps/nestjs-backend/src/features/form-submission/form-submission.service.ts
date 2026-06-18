@@ -1,12 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { IAttachmentCellValueRo, IRecord } from '@teable/core';
-import { FieldKeyType, HttpErrorCode, isAnonymous } from '@teable/core';
+import { FieldKeyType, FieldType, HttpErrorCode, isAnonymous } from '@teable/core';
 import { ClsService } from 'nestjs-cls';
 import { CustomHttpException } from '../../custom.exception';
 import type { IClsStore } from '../../types/cls';
 import { FieldOpenApiService } from '../field/open-api/field-open-api.service';
 import { RecordOpenApiService } from '../record/open-api/record-open-api.service';
 import { RecordService } from '../record/record.service';
+import { TableOpenApiService } from '../table/open-api/table-open-api.service';
 import type { IWorkOrderStage } from './form-submission-schema';
 import {
   buildWorkOrderTemplateColumns,
@@ -17,6 +18,7 @@ import {
   PRODUCTION_TEMPLATE_SEQ_FIELD_NAME,
   PRODUCTION_TEMPLATE_SHOT_LEVEL_FIELD_NAMES,
   PRODUCTION_TEMPLATE_SHOT_NO_FIELD_NAME,
+  WORK_ORDER_REQUIRED_BASE_FIELDS,
   WORK_ORDER_STAGES,
 } from './form-submission-schema';
 
@@ -71,6 +73,19 @@ export interface IWorkOrderInitColumnsResult {
   skipped: string[];
 }
 
+// 表校验结果（前端再叠加「单表模板」标记 → 渲染 单表模板/符合/缺列可补全/不符合 四态）。
+export interface IWorkOrderTableValidation {
+  tableId: string;
+  name: string;
+  // 是否符合制片模板（必需基础字段齐 + ≥1 组「工序人员+个人计件」）
+  isValid: boolean;
+  missingRequiredFields: string[];
+  matchedStageCount: number;
+  availableDateFields: string[];
+  // 缺哪些 {工序}纳期/产物 列（非空但 isValid 时 → 「缺 N 列·可补全」）
+  missingTemplateColumns: string[];
+}
+
 @Injectable()
 export class FormSubmissionService {
   private readonly logger = new Logger(FormSubmissionService.name);
@@ -79,8 +94,47 @@ export class FormSubmissionService {
     private readonly fieldOpenApiService: FieldOpenApiService,
     private readonly recordService: RecordService,
     private readonly recordOpenApiService: RecordOpenApiService,
+    private readonly tableOpenApiService: TableOpenApiService,
     private readonly cls: ClsService<IClsStore>
   ) {}
+
+  // 校验当前 base 下每张表是否符合制片模板（供前端表选择器渲染标签/禁选）。
+  async validateTables(baseId: string): Promise<IWorkOrderTableValidation[]> {
+    const tables = await this.tableOpenApiService.getTables(baseId);
+    const results: IWorkOrderTableValidation[] = [];
+    for (const table of tables) {
+      const fields = await this.fieldOpenApiService.getFields(table.id, { filterHidden: false });
+      const fieldNames = new Set(fields.map((field) => field.name));
+
+      const missingRequiredFields = WORK_ORDER_REQUIRED_BASE_FIELDS.filter(
+        (name) => !fieldNames.has(name)
+      );
+      const matchedStages = WORK_ORDER_STAGES.filter(
+        (stage) => fieldNames.has(stage.personFieldName) && fieldNames.has(stage.pieceworkFieldName)
+      );
+      if (matchedStages.length === 0) {
+        missingRequiredFields.push('至少一组「人员 + 个人计件」字段');
+      }
+      const availableDateFields = fields
+        .filter((field) => field.type === FieldType.Date)
+        .map((field) => field.name);
+      const missingTemplateColumns = WORK_ORDER_STAGES.flatMap((stage) => [
+        stage.dueFieldName,
+        stage.artifactFieldName,
+      ]).filter((name) => !fieldNames.has(name));
+
+      results.push({
+        tableId: table.id,
+        name: table.name,
+        isValid: missingRequiredFields.length === 0,
+        missingRequiredFields,
+        matchedStageCount: matchedStages.length,
+        availableDateFields,
+        missingTemplateColumns,
+      });
+    }
+    return results;
+  }
 
   private toText(value: unknown): string {
     return String(value ?? '').trim();
@@ -251,7 +305,7 @@ export class FormSubmissionService {
     this.assertField(fieldNames, stage.pieceworkFieldName);
     if (!fieldNames.has(stage.dueFieldName) || !fieldNames.has(stage.artifactFieldName)) {
       throw new CustomHttpException(
-        `源表缺少「${stage.dueFieldName}」/「${stage.artifactFieldName}」列，请先点击「初始化模板列」`,
+        `源表缺少「${stage.dueFieldName}」/「${stage.artifactFieldName}」列，请先点击「补全缺失模板列」`,
         HttpErrorCode.VALIDATION_ERROR
       );
     }

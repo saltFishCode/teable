@@ -18,6 +18,13 @@ export const PRODUCTION_TEMPLATE_SHOT_LEVEL_FIELD_NAMES = [
   PRODUCTION_TEMPLATE_EPISODE_FIELD_NAME,
 ];
 
+// 「符合模板」的必需基础字段（定位维度，缺则不是制片模板）。
+export const WORK_ORDER_REQUIRED_BASE_FIELDS = [
+  PRODUCTION_TEMPLATE_SHOT_NO_FIELD_NAME,
+  PRODUCTION_TEMPLATE_PROJECT_FIELD_NAME,
+  PRODUCTION_TEMPLATE_DISPATCH_DATE_FIELD_NAME,
+];
+
 export interface IWorkOrderStage {
   // 工序名（前端单选展示、提交时传回）
   stageName: string;

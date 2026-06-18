@@ -1,4 +1,4 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Param, Post, UseGuards } from '@nestjs/common';
 import { attachmentCellValueRoSchema } from '@teable/core';
 import { z } from '@teable/openapi';
 import { ZodValidationPipe } from '../../zod.validation.pipe';
@@ -11,6 +11,7 @@ import type {
   IWorkOrderLookupResult,
   IWorkOrderOptions,
   IWorkOrderSubmitResult,
+  IWorkOrderTableValidation,
 } from './form-submission.service';
 import { FormSubmissionService } from './form-submission.service';
 
@@ -44,6 +45,14 @@ type ISubmitRo = z.infer<typeof submitRoSchema>;
 @UseGuards(PermissionGuard)
 export class FormSubmissionController {
   constructor(private readonly formSubmissionService: FormSubmissionService) {}
+
+  // 校验当前 base 下每张表是否符合制片模板（base 维度权限，无 body → 不用 @ResourceMeta）。
+  @Post(':baseId/validate-tables')
+  @Permissions('record|read')
+  @TokenAccess()
+  async validateTables(@Param('baseId') baseId: string): Promise<IWorkOrderTableValidation[]> {
+    return this.formSubmissionService.validateTables(baseId);
+  }
 
   @Post(':baseId/options')
   @Permissions('record|read')
