@@ -4,6 +4,7 @@ import { AggregationModule } from '../aggregation/aggregation.module';
 import { AuthModule } from '../auth/auth.module';
 import { CollaboratorModule } from '../collaborator/collaborator.module';
 import { FieldModule } from '../field/field.module';
+import { FormSubmissionModule } from '../form-submission/form-submission.module';
 import { RecordOpenApiModule } from '../record/open-api/record-open-api.module';
 import { RecordModule } from '../record/record.module';
 import { SelectionModule } from '../selection/selection.module';
@@ -24,6 +25,7 @@ import { ShareService } from './share.service';
     ShareAuthModule,
     CollaboratorModule,
     ViewModule,
+    FormSubmissionModule,
   ],
   providers: [ShareService, DbProvider, ShareSocketService],
   controllers: [ShareController],

@@ -10,9 +10,12 @@ import { useContext, useMemo } from 'react';
 import { FormPreviewer } from '@/features/app/blocks/view/form/components';
 import { shareConfig } from '@/features/i18n/share.config';
 import { FormViewBase } from './FormViewBase';
+import { WorkOrderForm } from './WorkOrderForm';
 
 export const FormView = () => {
-  const { shareId, shareMeta } = useContext(ShareViewContext);
+  const { shareId, shareMeta, view } = useContext(ShareViewContext);
+  // 工单模式(路线A):分享表单走制片模板工单逻辑,而非普通新增表单。
+  const workOrderMode = (view?.options as { workOrderMode?: boolean } | undefined)?.workOrderMode;
   const { mutateAsync } = useMutation({
     mutationFn: shareViewFormSubmit,
   });
@@ -59,7 +62,9 @@ export const FormView = () => {
   return (
     <div className="relative flex size-full">
       <SessionProvider user={user} disabledApi>
-        {embed ? (
+        {workOrderMode ? (
+          <WorkOrderForm shareId={shareId} ready={!needLogin} />
+        ) : embed ? (
           <FormViewBase submit={needLogin ? undefined : onSubmit} />
         ) : (
           <FormPreviewer submit={needLogin ? undefined : onSubmit} />

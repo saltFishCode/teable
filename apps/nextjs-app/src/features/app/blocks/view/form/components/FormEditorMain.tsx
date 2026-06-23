@@ -14,6 +14,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  Switch,
   Textarea,
   cn,
 } from '@teable/ui-lib/shadcn';
@@ -47,6 +48,7 @@ export const FormEditorMain = (props: { fields: IFieldInstance[] }) => {
   const [coverUrl, setCoverUrl] = useState(view?.options?.coverUrl ?? '');
   const [logoUrl, setLogoUrl] = useState(view?.options?.logoUrl ?? '');
   const [submitLabel, setSubmitLabel] = useState(view?.options?.submitLabel);
+  const [workOrderMode, setWorkOrderMode] = useState(view?.options?.workOrderMode ?? false);
 
   const { setNodeRef } = useDroppable({ id: FORM_EDITOR_DROPPABLE_ID });
   const { t } = useTranslation(tableConfig.i18nNamespaces);
@@ -55,13 +57,14 @@ export const FormEditorMain = (props: { fields: IFieldInstance[] }) => {
   useEffect(() => {
     if (viewRef.current == null) return;
     const { name = '', description = '', options } = viewRef.current;
-    const { coverUrl = '', logoUrl = '', submitLabel } = options ?? {};
+    const { coverUrl = '', logoUrl = '', submitLabel, workOrderMode = false } = options ?? {};
     setName(name);
     setNameEditing(false);
     setDescription(description);
     setCoverUrl(coverUrl);
     setLogoUrl(logoUrl);
     setSubmitLabel(submitLabel);
+    setWorkOrderMode(workOrderMode);
   }, [view?.id]);
 
   if (view == null) return null;
@@ -137,6 +140,11 @@ export const FormEditorMain = (props: { fields: IFieldInstance[] }) => {
     if (!isNameEditing) {
       setNameEditing(true);
     }
+  };
+
+  const onWorkOrderModeChange = async (checked: boolean) => {
+    setWorkOrderMode(checked);
+    await view.updateOption({ workOrderMode: checked });
   };
 
   return (
@@ -318,6 +326,20 @@ export const FormEditorMain = (props: { fields: IFieldInstance[] }) => {
               />
             </PopoverContent>
           </Popover>
+        </div>
+
+        {/* 工单模式开关(路线A):开启后该分享表单走「制片模板工单」逻辑 */}
+        <div className="mb-8 w-full px-12">
+          <div className="flex items-center justify-between rounded-md border p-3">
+            <div className="pr-3">
+              <div className="text-sm font-medium">工单模式</div>
+              <div className="text-xs text-muted-foreground">
+                开启后分享此表单走「制片模板工单」逻辑(级联定位镜头号 / 按工序填报 /
+                提交自动行更新或新增 / 自动填人员·纳期),而非普通新增表单。
+              </div>
+            </div>
+            <Switch checked={workOrderMode} onCheckedChange={onWorkOrderModeChange} />
+          </div>
         </div>
       </div>
     </div>

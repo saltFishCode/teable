@@ -11,7 +11,12 @@ import {
   Query,
   Param,
 } from '@nestjs/common';
-import { IGetFieldsQuery, getFieldsQuerySchema } from '@teable/core';
+import {
+  attachmentCellValueRoSchema,
+  HttpErrorCode,
+  IGetFieldsQuery,
+  getFieldsQuerySchema,
+} from '@teable/core';
 import {
   ShareViewFormSubmitRo,
   shareViewFormSubmitRoSchema,
@@ -37,6 +42,7 @@ import {
   ISearchCountRo,
   ISearchIndexByQueryRo,
   searchIndexByQueryRoSchema,
+  z,
 } from '@teable/openapi';
 import type {
   IRecord,
@@ -54,9 +60,16 @@ import type {
   IRecordsVo,
 } from '@teable/openapi';
 import { Response } from 'express';
+import { CustomHttpException } from '../../custom.exception';
 import { ZodValidationPipe } from '../../zod.validation.pipe';
 import { AllowAnonymous } from '../auth/decorators/allow-anonymous.decorator';
 import { Public } from '../auth/decorators/public.decorator';
+import type {
+  IWorkOrderLookupResult,
+  IWorkOrderOptions,
+  IWorkOrderSubmitResult,
+} from '../form-submission/form-submission.service';
+import { FormSubmissionService } from '../form-submission/form-submission.service';
 import { TqlPipe } from '../record/open-api/tql.pipe';
 import { ShareAuthGuard } from './guard/auth.guard';
 import { ShareLinkView } from './guard/link-view.decorator';
@@ -67,13 +80,31 @@ import { ShareAuthService } from './share-auth.service';
 import { ShareSocketService } from './share-socket.service';
 import { ShareService } from './share.service';
 
+// 工单模式(路线A):分享表单走「制片模板工单」逻辑的请求体。
+const shareWorkOrderLookupRoSchema = z.object({
+  shotNo: z.string().trim().min(1),
+  project: z.string().optional(),
+  dispatchDate: z.string().optional(),
+});
+const shareWorkOrderSubmitRoSchema = z.object({
+  shotNo: z.string().trim().min(1),
+  project: z.string().optional(),
+  dispatchDate: z.string().optional(),
+  process: z.string().trim().min(1),
+  piecework: z.number().nonnegative().optional(),
+  attachments: attachmentCellValueRoSchema.optional(),
+});
+type IShareWorkOrderLookupRo = z.infer<typeof shareWorkOrderLookupRoSchema>;
+type IShareWorkOrderSubmitRo = z.infer<typeof shareWorkOrderSubmitRoSchema>;
+
 @Controller('api/share')
 @Public()
 export class ShareController {
   constructor(
     private readonly shareService: ShareService,
     private readonly shareAuthService: ShareAuthService,
-    private readonly shareSocketService: ShareSocketService
+    private readonly shareSocketService: ShareSocketService,
+    private readonly formSubmissionService: FormSubmissionService
   ) {}
 
   @HttpCode(200)
@@ -146,6 +177,62 @@ export class ShareController {
   ): Promise<IRecord> {
     const shareInfo = req.shareInfo as IShareViewInfo;
     return this.shareService.formSubmit(shareInfo, shareViewFormSubmitRo);
+  }
+
+  // 仅当该分享视图确实开启了工单模式才放行 work-order 端点,防止用任意「允许提交」的普通分享表单 id 调用工单写逻辑。
+  private assertWorkOrderShare(shareInfo: IShareViewInfo): void {
+    const enabled = (shareInfo.view?.options as { workOrderMode?: boolean } | undefined)
+      ?.workOrderMode;
+    if (!enabled) {
+      throw new CustomHttpException('该分享表单未启用工单模式', HttpErrorCode.RESTRICTED_RESOURCE);
+    }
+  }
+
+  // 工单模式(路线A):复用 FormSubmissionService,tableId 从 shareId 解析;requireLogin 下 cls 为真实用户。
+  @ShareSubmit()
+  @UseGuards(ShareAuthGuard)
+  @Post('/:shareId/view/work-order/options')
+  async workOrderOptions(@Request() req: any): Promise<IWorkOrderOptions> {
+    const shareInfo = req.shareInfo as IShareViewInfo;
+    this.assertWorkOrderShare(shareInfo);
+    return this.formSubmissionService.getOptions(shareInfo.tableId);
+  }
+
+  @ShareSubmit()
+  @UseGuards(ShareAuthGuard)
+  @Post('/:shareId/view/work-order/lookup')
+  async workOrderLookup(
+    @Request() req: any,
+    @Body(new ZodValidationPipe(shareWorkOrderLookupRoSchema)) ro: IShareWorkOrderLookupRo
+  ): Promise<IWorkOrderLookupResult> {
+    const shareInfo = req.shareInfo as IShareViewInfo;
+    this.assertWorkOrderShare(shareInfo);
+    return this.formSubmissionService.lookup(
+      shareInfo.tableId,
+      ro.shotNo,
+      ro.project,
+      ro.dispatchDate
+    );
+  }
+
+  @ShareSubmit()
+  @UseGuards(ShareAuthGuard)
+  @Post('/:shareId/view/work-order/submit')
+  async workOrderSubmit(
+    @Request() req: any,
+    @Body(new ZodValidationPipe(shareWorkOrderSubmitRoSchema)) ro: IShareWorkOrderSubmitRo
+  ): Promise<IWorkOrderSubmitResult> {
+    const shareInfo = req.shareInfo as IShareViewInfo;
+    this.assertWorkOrderShare(shareInfo);
+    return this.formSubmissionService.submit({
+      tableId: shareInfo.tableId,
+      shotNo: ro.shotNo,
+      project: ro.project,
+      dispatchDate: ro.dispatchDate,
+      process: ro.process,
+      piecework: ro.piecework,
+      attachments: ro.attachments,
+    });
   }
 
   @UseGuards(ShareAuthGuard)
