@@ -25,6 +25,10 @@ export const gridViewOptionSchema = z
       description:
         'Manual per-row background color in grid view, keyed by recordId -> color token (a `Colors` enum value). Only colored rows are stored.',
     }),
+    cellColorMap: z.record(z.string(), z.record(z.string(), z.string())).optional().meta({
+      description:
+        'Manual per-cell background color in grid view, keyed by recordId -> fieldId -> color token (a `Colors` enum value). Overrides rowColorMap for that cell. Only colored cells are stored.',
+    }),
   })
   .strict();
 

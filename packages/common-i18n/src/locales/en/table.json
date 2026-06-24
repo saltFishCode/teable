@@ -1074,7 +1074,9 @@
     "collapseAllGroups": "Collapse all groups",
     "addToChat": "Add to Chat",
     "rowColor": "Row color",
-    "rowColorClear": "Clear"
+    "rowColorClear": "Clear",
+    "cellColor": "Cell color",
+    "cellColorClear": "Clear"
   },
   "connection": {
     "title": "Database connection",

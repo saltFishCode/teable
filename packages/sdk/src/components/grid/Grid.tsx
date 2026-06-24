@@ -64,6 +64,13 @@ export interface IGridExternalProps {
   getRowBackgroundColor?: (recordId: string) => string | undefined;
 
   /**
+   * Returns a custom background color (any canvas-fillable color string) for a single cell by its
+   * recordId and fieldId, or undefined for the default. Used for manual per-cell coloring; takes
+   * precedence over getRowBackgroundColor for that cell.
+   */
+  getCellBackgroundColor?: (recordId: string, fieldId: string) => string | undefined;
+
+  /**
    * Indicates which areas can be dragged, including rows, columns or no drag
    * - 'all': Allow drag of rows, columns and cells (default)
    * - 'none': Disable drag for all areas
@@ -231,6 +238,7 @@ const GridBase: ForwardRefRenderFunction<IGridRef, IGridProps> = (props, forward
     columnHeaderHeight = defaultColumnHeaderHeight,
     getCellContent,
     getRowBackgroundColor,
+    getCellBackgroundColor,
     onUndo,
     onRedo,
     onCopy,
@@ -715,6 +723,7 @@ const GridBase: ForwardRefRenderFunction<IGridRef, IGridProps> = (props, forward
             real2RowIndex={real2RowIndex}
             getCellContent={getCellContent}
             getRowBackgroundColor={getRowBackgroundColor}
+            getCellBackgroundColor={getCellBackgroundColor}
             setMouseState={setMouseState}
             setActiveCell={setActiveCell}
             scrollToItem={scrollToItem}

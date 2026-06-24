@@ -1076,7 +1076,9 @@
     "collapseAllGroups": "收起所有分组",
     "addToChat": "添加到对话",
     "rowColor": "行颜色",
-    "rowColorClear": "清除"
+    "rowColorClear": "清除",
+    "cellColor": "单元格颜色",
+    "cellColorClear": "清除"
   },
   "connection": {
     "title": "数据库连接",

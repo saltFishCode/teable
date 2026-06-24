@@ -140,6 +140,7 @@ export const calcCells = (props: ILayoutDrawerProps, renderRegion: RenderRegion)
     getLinearRow,
     getCellContent,
     getRowBackgroundColor,
+    getCellBackgroundColor,
   } = props;
   const {
     startRowIndex,
@@ -271,13 +272,17 @@ export const calcCells = (props: ILayoutDrawerProps, renderRegion: RenderRegion)
         columnIndex
       );
       let fill;
-      // Manual per-row background color (stored in view options, keyed by recordId).
-      // Precedence: selection > custom row color > hover, so selection still gives feedback
-      // while a colored row keeps its color on plain hover.
+      // Manual background color (stored in view options). A per-cell color (keyed by recordId+fieldId)
+      // overrides a per-row color (keyed by recordId). Precedence: selection > cell color > row color >
+      // hover, so selection still gives feedback while a colored cell/row keeps its color on plain hover.
       const customRowBg = recordId ? getRowBackgroundColor?.(recordId) : undefined;
+      const customCellBg =
+        recordId && column?.id ? getCellBackgroundColor?.(recordId, column.id) : undefined;
 
       if (isCellSelected || isRowSelected || isColumnActive) {
         fill = cellBgSelected;
+      } else if (customCellBg) {
+        fill = customCellBg;
       } else if (customRowBg) {
         fill = customRowBg;
       } else if (isRowHovered || isRowActive) {

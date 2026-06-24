@@ -28,6 +28,10 @@ export interface IRecordMenu {
   rowColor?: string;
   // Set (color token) or clear (null) the background color of the targeted row(s).
   setRowColor?: (color: string | null) => Promise<void> | void;
+  // Current background color token of the single selected cell (a `Colors` enum value), if any.
+  cellColor?: string;
+  // Set (color token) or clear (null) the background color of the targeted cell(s). Only present for cell selections.
+  setCellColor?: (color: string | null) => Promise<void> | void;
 }
 
 export interface IStatisticMenu {

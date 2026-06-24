@@ -239,6 +239,41 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
     },
     [view]
   );
+  // Manual per-cell background color: stored in this view's options as recordId -> fieldId -> color token.
+  const cellColorMap = (view?.options as IGridViewOptions | undefined)?.cellColorMap;
+  const getCellBackgroundColor = useCallback(
+    (recordId: string, fieldId: string): string | undefined => {
+      const token = cellColorMap?.[recordId]?.[fieldId];
+      if (!token) return undefined;
+      return ColorUtils.getHexForColor(token) ?? undefined;
+    },
+    [cellColorMap]
+  );
+  const applyCellColor = useCallback(
+    async (cells: { recordId: string; fieldId: string }[], color: string | null) => {
+      if (!view || cells.length === 0) return;
+      // NB: `Record` is the Teable record model in this file, so use index signatures here.
+      const current = ((view.options as IGridViewOptions | undefined)?.cellColorMap ?? {}) as {
+        [recordId: string]: { [fieldId: string]: string };
+      };
+      const next: { [recordId: string]: { [fieldId: string]: string } } = { ...current };
+      for (const { recordId, fieldId } of cells) {
+        const fieldColors = { ...(next[recordId] ?? {}) };
+        if (color == null) {
+          delete fieldColors[fieldId];
+        } else {
+          fieldColors[fieldId] = color;
+        }
+        if (Object.keys(fieldColors).length === 0) {
+          delete next[recordId];
+        } else {
+          next[recordId] = fieldColors;
+        }
+      }
+      await view.updateOption({ cellColorMap: next });
+    },
+    [view]
+  );
   const permission = useTablePermission();
 
   const shareAllowCopy = useShareAllowCopy();
@@ -636,6 +671,24 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
       const isMultipleSelected =
         (isRowSelection && ranges.length > 1) || Math.abs(rowEnd - rowStart) > 0;
 
+      // Enumerate the (recordId, fieldId) pairs of a cell selection (single or rectangular range)
+      // for per-cell coloring. Empty for row selections (no specific field targeted).
+      const collectCellTargets = (): { recordId: string; fieldId: string }[] => {
+        if (!isCellSelection) return [];
+        const colStart = ranges[0][0];
+        const colEnd = ranges[1][0];
+        const cells: { recordId: string; fieldId: string }[] = [];
+        for (let c = Math.min(colStart, colEnd); c <= Math.max(colStart, colEnd); c++) {
+          const fieldId = columns[c]?.id;
+          if (!fieldId) continue;
+          for (let r = Math.min(rowStart, rowEnd); r <= Math.max(rowStart, rowEnd); r++) {
+            const rec = recordMap[r];
+            if (rec) cells.push({ recordId: rec.id, fieldId });
+          }
+        }
+        return cells;
+      };
+
       const addToChat =
         !isSingleCell && baseId
           ? () => cacheSelectionForChat(queryClient, baseId, selection, true)
@@ -684,9 +737,15 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
             }
             await applyRowColor(ids, color);
           },
+          setCellColor: isCellSelection
+            ? async (color) => {
+                await applyCellColor(collectCellTargets(), color);
+              }
+            : undefined,
         });
       } else {
         const record = recordMap[rowStart];
+        const cellFieldId = isCellSelection ? columns[ranges[0][0]]?.id : undefined;
         const neighborRecords: Array<Record | null> = [];
         neighborRecords[0] = rowStart === 0 ? null : recordMap[rowStart - 1];
         neighborRecords[1] = rowStart >= realRowCount - 1 ? null : recordMap[rowStart + 1];
@@ -740,6 +799,13 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
             if (!record) return;
             await applyRowColor([record.id], color);
           },
+          cellColor: record && cellFieldId ? cellColorMap?.[record.id]?.[cellFieldId] : undefined,
+          setCellColor:
+            record && cellFieldId
+              ? async (color) => {
+                  await applyCellColor([{ recordId: record.id, fieldId: cellFieldId }], color);
+                }
+              : undefined,
           isMultipleSelected: false,
         });
       }
@@ -1559,6 +1625,7 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
         searchHitIndex={searchHitIndex}
         getCellContent={getCellContent}
         getRowBackgroundColor={getRowBackgroundColor}
+        getCellBackgroundColor={getCellBackgroundColor}
         onDelete={getAuthorizedFunction(onDelete, 'record|update')}
         onDragStart={onDragStart}
         onRowOrdered={onRowOrdered}

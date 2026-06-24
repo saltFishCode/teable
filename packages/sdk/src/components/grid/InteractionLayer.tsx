@@ -140,6 +140,7 @@ export const InteractionLayerBase: ForwardRefRenderFunction<
     scrollBy,
     getCellContent,
     getRowBackgroundColor,
+    getCellBackgroundColor,
     onUndo,
     onRedo,
     onCopy,
@@ -871,6 +872,7 @@ export const InteractionLayerBase: ForwardRefRenderFunction<
           isMultiSelectionEnable={isMultiSelectionEnable}
           getCellContent={getCellContent}
           getRowBackgroundColor={getRowBackgroundColor}
+          getCellBackgroundColor={getCellBackgroundColor}
           real2RowIndex={real2RowIndex}
           getLinearRow={getLinearRow}
           isFilling={isFillingRef.current}

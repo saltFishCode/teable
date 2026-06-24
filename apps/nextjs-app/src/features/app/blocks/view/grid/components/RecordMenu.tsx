@@ -289,18 +289,21 @@ const InsertRecordRender = (props: InsertRecordRender) => {
   );
 };
 
-const RowColorSection = ({
+const ColorPaletteSection = ({
+  label,
+  clearLabel,
   value,
   onChange,
 }: {
+  label: string;
+  clearLabel: string;
   value?: string;
   onChange: (color: string | null) => void;
 }) => {
-  const { t } = useTranslation(tableConfig.i18nNamespaces);
   return (
     <div className="border-t p-2">
       <div className="flex items-center justify-between px-1 pb-1">
-        <span className="text-xs text-muted-foreground">{t('table:menu.rowColor')}</span>
+        <span className="text-xs text-muted-foreground">{label}</span>
         <Button
           variant="ghost"
           className="h-6 px-2 text-xs"
@@ -309,7 +312,7 @@ const RowColorSection = ({
             onChange(null);
           }}
         >
-          {t('table:menu.rowColorClear')}
+          {clearLabel}
         </Button>
       </div>
       <div className="flex max-w-[240px] flex-wrap gap-1">
@@ -423,8 +426,13 @@ export const RecordMenu = () => {
   ].map(filterVisibleMenuItems);
 
   const showRowColor = canUpdate && Boolean(recordMenu.setRowColor);
+  const showCellColor = canUpdate && Boolean(recordMenu.setCellColor);
 
-  if (menuItemGroups.every((menuItemGroup) => menuItemGroup.length === 0) && !showRowColor) {
+  if (
+    menuItemGroups.every((menuItemGroup) => menuItemGroup.length === 0) &&
+    !showRowColor &&
+    !showCellColor
+  ) {
     return null;
   }
 
@@ -511,8 +519,21 @@ export const RecordMenu = () => {
                   </Fragment>
                 );
               })}
+              {showCellColor && (
+                <ColorPaletteSection
+                  label={t('table:menu.cellColor')}
+                  clearLabel={t('table:menu.cellColorClear')}
+                  value={recordMenu.cellColor}
+                  onChange={async (color) => {
+                    await recordMenu.setCellColor?.(color);
+                    closeRecordMenu();
+                  }}
+                />
+              )}
               {showRowColor && (
-                <RowColorSection
+                <ColorPaletteSection
+                  label={t('table:menu.rowColor')}
+                  clearLabel={t('table:menu.rowColorClear')}
                   value={recordMenu.rowColor}
                   onChange={async (color) => {
                     await recordMenu.setRowColor?.(color);

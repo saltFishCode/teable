@@ -40,6 +40,7 @@ export interface IRenderLayerProps
     | 'isMultiSelectionEnable'
     | 'getCellContent'
     | 'getRowBackgroundColor'
+    | 'getCellBackgroundColor'
   > {
   isEditing?: boolean;
   isFilling?: boolean;
@@ -107,6 +108,7 @@ export const RenderLayer: FC<React.PropsWithChildren<IRenderLayerProps>> = (prop
     isColumnHeaderMenuVisible,
     getCellContent,
     getRowBackgroundColor,
+    getCellBackgroundColor,
     real2RowIndex,
     getLinearRow,
     isFilling,
@@ -188,6 +190,7 @@ export const RenderLayer: FC<React.PropsWithChildren<IRenderLayerProps>> = (prop
       isMultiSelectionEnable,
       getCellContent,
       getRowBackgroundColor,
+      getCellBackgroundColor,
       real2RowIndex,
       getLinearRow,
     };
@@ -237,6 +240,7 @@ export const RenderLayer: FC<React.PropsWithChildren<IRenderLayerProps>> = (prop
     cacheCanvas,
     getCellContent,
     getRowBackgroundColor,
+    getCellBackgroundColor,
     real2RowIndex,
     getLinearRow,
   ]);
