@@ -740,10 +740,6 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
           setCellColor: isCellSelection
             ? async (color) => {
                 await applyCellColor(collectCellTargets(), color);
-                // Clear the selection/active cell so the just-colored cells render via the normal
-                // cell path immediately; otherwise the active cell is repainted with the default
-                // background by drawActiveCell and the new color stays hidden until focus moves.
-                gridRef.current?.setSelection(emptySelection);
               }
             : undefined,
         });
@@ -808,8 +804,6 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
             record && cellFieldId
               ? async (color) => {
                   await applyCellColor([{ recordId: record.id, fieldId: cellFieldId }], color);
-                  // Deselect so the colored cell shows immediately (see note above).
-                  gridRef.current?.setSelection(emptySelection);
                 }
               : undefined,
           isMultipleSelected: false,

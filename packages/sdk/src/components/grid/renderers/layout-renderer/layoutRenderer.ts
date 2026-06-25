@@ -320,7 +320,7 @@ export const calcCells = (props: ILayoutDrawerProps, renderRegion: RenderRegion)
         imageManager,
         spriteManager,
         theme: finalTheme,
-        fill: isCellActive ? cellBg : fill ?? cellBg,
+        fill: isCellActive ? customCellBg ?? cellBg : fill ?? cellBg,
       });
     }
   }
@@ -606,6 +606,8 @@ export const drawActiveCell = (ctx: CanvasRenderingContext2D, props: ILayoutDraw
     real2RowIndex,
     getLinearRow,
     getCellContent,
+    columns,
+    getCellBackgroundColor,
   } = props;
 
   if (activeCellBound == null) return;
@@ -632,6 +634,15 @@ export const drawActiveCell = (ctx: CanvasRenderingContext2D, props: ILayoutDraw
   const y = coordInstance.getRowOffset(activeLinearRowIndex) - scrollTop;
   const { realIndex: hoverRowIndex } = getLinearRow(hoverLinearRowIndex);
 
+  // Per-cell background color for the active cell, so a colored cell keeps its color while it is
+  // the active/clicked cell (drawActiveCell otherwise repaints it with the default cellBg).
+  const activeRecordId = getCellContent([columnIndex, activeRowIndex])?.id?.split('-')[0];
+  const activeFieldId = columns[columnIndex]?.id;
+  const activeCustomBg =
+    activeRecordId && activeFieldId
+      ? getCellBackgroundColor?.(activeRecordId, activeFieldId)
+      : undefined;
+
   ctx.save();
   ctx.beginPath();
   ctx.rect(
@@ -649,7 +660,7 @@ export const drawActiveCell = (ctx: CanvasRenderingContext2D, props: ILayoutDraw
     y: y + 0.5,
     width,
     height,
-    fill: cellBg,
+    fill: activeCustomBg ?? cellBg,
     stroke: cellLineColorActived,
     radius: 2,
   });
