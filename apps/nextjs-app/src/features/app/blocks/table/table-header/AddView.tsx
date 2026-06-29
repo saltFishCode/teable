@@ -1,3 +1,4 @@
+import type { IViewRo } from '@teable/core';
 import { ViewType, getUniqName } from '@teable/core';
 import { Plus } from '@teable/icons';
 import { useViews } from '@teable/sdk';
@@ -15,7 +16,12 @@ export const AddView: React.FC = () => {
   const [isOpen, setOpen] = useState(false);
   const { t } = useTranslation('table');
 
-  const viewInfoList = [
+  const viewInfoList: {
+    name: string;
+    type: ViewType;
+    Icon: (typeof VIEW_ICON_MAP)[keyof typeof VIEW_ICON_MAP];
+    options?: IViewRo['options'];
+  }[] = [
     {
       name: t('view.category.table'),
       type: ViewType.Grid,
@@ -41,14 +47,21 @@ export const AddView: React.FC = () => {
       type: ViewType.Form,
       Icon: VIEW_ICON_MAP[ViewType.Form],
     },
+    // 工单视图:快捷入口,本质=表单视图预置 workOrderMode(旧「工单模式」开关仍保留,方案B)。
+    {
+      name: t('view.category.workOrder'),
+      type: ViewType.Form,
+      Icon: VIEW_ICON_MAP[ViewType.Form],
+      options: { workOrderMode: true },
+    },
   ];
 
-  const onClick = (type: ViewType, name: string) => {
+  const onClick = (type: ViewType, name: string, options?: IViewRo['options']) => {
     const uniqueName = getUniqName(
       name.split(' ')[0],
       views?.map((view) => view.name)
     );
-    addView(type, uniqueName);
+    addView(type, uniqueName, options);
     setOpen(false);
   };
 
@@ -65,14 +78,14 @@ export const AddView: React.FC = () => {
       </PopoverTrigger>
       <PopoverContent side="bottom" align="start" className="w-36 p-1">
         {viewInfoList.map((item) => {
-          const { name, type, Icon } = item;
+          const { name, type, Icon, options } = item;
           return (
             <Button
-              key={type}
+              key={name}
               variant={'ghost'}
               size={'xs'}
               className="w-full justify-start font-normal"
-              onClick={() => onClick(type, name)}
+              onClick={() => onClick(type, name, options)}
             >
               <Icon className="pr-1 text-lg" />
               {name}

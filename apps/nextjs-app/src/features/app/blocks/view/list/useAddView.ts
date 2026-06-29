@@ -1,3 +1,4 @@
+import type { IViewRo } from '@teable/core';
 import { ViewType } from '@teable/core';
 import { BaseNodeResourceType } from '@teable/openapi';
 import { useBaseId, useTable, useViews } from '@teable/sdk/hooks';
@@ -15,7 +16,7 @@ export function useAddView() {
   const viewName = views?.[views.length - 1]?.name + ' ' + views?.length;
 
   return useCallback(
-    async (type: ViewType = ViewType.Grid, name?: string) => {
+    async (type: ViewType = ViewType.Grid, name?: string, options?: IViewRo['options']) => {
       if (!table) {
         return;
       }
@@ -24,6 +25,7 @@ export function useAddView() {
         await table.createView({
           name: name ?? viewName,
           type,
+          options,
         })
       ).data;
       const viewId = viewDoc.id;

@@ -1104,7 +1104,8 @@
       "form": "Form view",
       "kanban": "Kanban view",
       "gallery": "Gallery view",
-      "calendar": "Calendar view"
+      "calendar": "Calendar view",
+      "workOrder": "Work order view"
     },
     "crash": {
       "title": "Crash!",
