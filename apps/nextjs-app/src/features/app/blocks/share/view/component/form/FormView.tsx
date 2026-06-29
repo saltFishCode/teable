@@ -19,7 +19,9 @@ export const FormView = () => {
   const { mutateAsync } = useMutation({
     mutationFn: shareViewFormSubmit,
   });
-  const requireLogin = shareMeta?.submit?.requireLogin;
+  // 工单模式提交时后端强制以真实登录用户写「人员」并拒绝匿名(form-submission.service),
+  // 故无论分享是否勾选 requireLogin,工单模式都按「需登录」处理:拉取真实用户用于显示+提交前先登录。
+  const requireLogin = shareMeta?.submit?.requireLogin || workOrderMode;
   const { t } = useTranslation(shareConfig.i18nNamespaces);
   const router = useRouter();
   const { embed } = router.query;

@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { IAttachmentCellValueRo, IRecord } from '@teable/core';
 import { FieldKeyType, FieldType, HttpErrorCode, isAnonymous } from '@teable/core';
+import { PrismaService } from '@teable/db-main-prisma';
 import { ClsService } from 'nestjs-cls';
 import { CustomHttpException } from '../../custom.exception';
 import type { IClsStore } from '../../types/cls';
@@ -25,6 +26,8 @@ import {
 const READ_PAGE_SIZE = 200;
 
 export interface IWorkOrderOptions {
+  // 来源制片模板表名（前端表单顶部展示，如「大火鸟5月-测试」）
+  tableName: string;
   stages: string[];
   projects: string[];
   datesByProject: Record<string, string[]>;
@@ -95,6 +98,7 @@ export class FormSubmissionService {
     private readonly recordService: RecordService,
     private readonly recordOpenApiService: RecordOpenApiService,
     private readonly tableOpenApiService: TableOpenApiService,
+    private readonly prismaService: PrismaService,
     private readonly cls: ClsService<IClsStore>
   ) {}
 
@@ -204,8 +208,18 @@ export class FormSubmissionService {
     return stage;
   }
 
+  // 来源制片模板表名（工单表单顶部展示用）。
+  private async getTableName(tableId: string): Promise<string> {
+    const table = await this.prismaService.tableMeta.findUnique({
+      where: { id: tableId },
+      select: { name: true },
+    });
+    return table?.name ?? '';
+  }
+
   // 级联下拉数据源：项目 → 下发日期 → 镜头号。空项目/空日期不进级联键（前端 Select 不接受空值）。
   async getOptions(tableId: string): Promise<IWorkOrderOptions> {
+    const tableName = await this.getTableName(tableId);
     const records = await this.readAllRecords(tableId);
     const projects = new Set<string>();
     const datesByProject = new Map<string, Set<string>>();
@@ -251,6 +265,7 @@ export class FormSubmissionService {
     }
 
     return {
+      tableName,
       stages: WORK_ORDER_STAGES.map((stage) => stage.stageName),
       projects: sortedList(projects),
       datesByProject: datesByProjectObj,

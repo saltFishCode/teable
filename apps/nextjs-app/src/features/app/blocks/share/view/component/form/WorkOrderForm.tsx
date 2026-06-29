@@ -20,6 +20,7 @@ import { useMemo, useState } from 'react';
 // 路线A:分享表单的「制片模板工单」表单(级联→回显→工序条件字段→提交判空更新/新增)。
 // 后端复用 FormSubmissionService,经 /share/:shareId/view/work-order/* 端点(tableId 由 shareId 解析)。
 interface IWorkOrderOptions {
+  tableName: string;
   stages: string[];
   projects: string[];
   datesByProject: Record<string, string[]>;
@@ -164,6 +165,10 @@ export const WorkOrderForm: React.FC<IWorkOrderFormProps> = ({ shareId, ready = 
           <div className="h-20 bg-gradient-to-r from-blue-500 to-green-500" />
           <div className="space-y-4 p-6">
             <div className="-mt-1 text-lg font-semibold">工单提交</div>
+            <div className="-mt-3 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
+              <span>来源表：{optionsQuery.data?.tableName || '—'}</span>
+              <span>提交人：{user?.name || '—'}</span>
+            </div>
 
             {/* 级联：项目 → 下发日期 → 镜头号 */}
             <div className="grid grid-cols-3 gap-2">
