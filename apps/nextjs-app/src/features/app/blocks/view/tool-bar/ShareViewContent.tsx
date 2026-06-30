@@ -32,7 +32,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CopyButton } from '@/features/app/components/CopyButton';
 import { tableConfig } from '@/features/i18n/table.config';
 
-const getShareUrl = ({
+export const getShareUrl = ({
   shareId,
   theme,
   hideToolBar,
@@ -52,7 +52,7 @@ const getShareUrl = ({
   return url.toString();
 };
 
-const getEmbedUrl = (shareUrl: string) => {
+export const getEmbedUrl = (shareUrl: string) => {
   const url = new URL(shareUrl);
   url.searchParams.append('embed', 'true');
   return url.toString();
@@ -191,7 +191,13 @@ const EmbedConfigPopover = ({
   );
 };
 
-export const ShareViewContent: React.FC = () => {
+interface IShareViewContentProps {
+  forceRequireLoginSubmit?: boolean;
+}
+
+export const ShareViewContent: React.FC<IShareViewContentProps> = ({
+  forceRequireLoginSubmit = false,
+}) => {
   const view = useView();
   const { t } = useTranslation(tableConfig.i18nNamespaces);
   const permission = useTablePermission();
@@ -224,6 +230,21 @@ export const ShareViewContent: React.FC = () => {
       ? getShareUrl({ shareId: view?.shareId, theme: shareTheme, hideToolBar })
       : undefined;
   }, [view?.shareId, shareTheme, hideToolBar]);
+
+  useEffect(() => {
+    if (!forceRequireLoginSubmit || !view?.shareMeta?.submit) {
+      return;
+    }
+
+    if (view.shareMeta.submit.requireLogin) {
+      return;
+    }
+
+    view.setShareMeta({
+      ...view.shareMeta,
+      submit: { ...view.shareMeta.submit, requireLogin: true },
+    });
+  }, [forceRequireLoginSubmit, view]);
 
   if (!view) {
     return null;
@@ -267,6 +288,9 @@ export const ShareViewContent: React.FC = () => {
 
   const onSubmitRequireLoginChange = (check: boolean) => {
     if (!shareMeta?.submit) {
+      return;
+    }
+    if (forceRequireLoginSubmit && !check) {
       return;
     }
     setShareMeta({ submit: { ...shareMeta?.submit, requireLogin: check } });
@@ -382,7 +406,8 @@ export const ShareViewContent: React.FC = () => {
               <div className="flex items-center gap-2">
                 <Switch
                   id="share-view-required-login"
-                  checked={Boolean(shareMeta?.submit?.requireLogin)}
+                  checked={forceRequireLoginSubmit || Boolean(shareMeta?.submit?.requireLogin)}
+                  disabled={forceRequireLoginSubmit}
                   onCheckedChange={onSubmitRequireLoginChange}
                 />
                 <Label className="text-sm font-normal" htmlFor="share-view-required-login">

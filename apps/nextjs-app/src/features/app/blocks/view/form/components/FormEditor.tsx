@@ -42,6 +42,7 @@ const dropAnimation: DropAnimation = {
 
 export const FormEditor = () => {
   const view = useView();
+  const workOrderMode = Boolean(view?.options?.workOrderMode);
   const isHydrated = useIsHydrated();
   const visibleFields = useFields();
   const allFields = useFields({ withHidden: true, withDenied: true });
@@ -230,19 +231,21 @@ export const FormEditor = () => {
           sensors={sensors}
           autoScroll
         >
-          <FormSidebar sidebarAdditionalFieldId={sidebarAdditionalFieldId} />
+          {!workOrderMode && <FormSidebar sidebarAdditionalFieldId={sidebarAdditionalFieldId} />}
           <FormEditorMain fields={renderFields} />
           <FieldSetting />
-          <DragOverlay adjustScale={false} dropAnimation={dropAnimation}>
-            {activeSidebarField ? (
-              <DragItem field={activeSidebarField} getFieldStatic={getFieldStatic} />
-            ) : null}
-            {activeField ? (
-              <div className="w-full overflow-hidden rounded-md bg-slate-100 dark:bg-slate-800">
-                <FormFieldEditor field={activeField} />
-              </div>
-            ) : null}
-          </DragOverlay>
+          {!workOrderMode && (
+            <DragOverlay adjustScale={false} dropAnimation={dropAnimation}>
+              {activeSidebarField ? (
+                <DragItem field={activeSidebarField} getFieldStatic={getFieldStatic} />
+              ) : null}
+              {activeField ? (
+                <div className="w-full overflow-hidden rounded-md bg-slate-100 dark:bg-slate-800">
+                  <FormFieldEditor field={activeField} />
+                </div>
+              ) : null}
+            </DragOverlay>
+          )}
         </DndContext>
       )}
     </>

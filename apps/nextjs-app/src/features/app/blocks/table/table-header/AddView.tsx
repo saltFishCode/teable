@@ -47,7 +47,7 @@ export const AddView: React.FC = () => {
       type: ViewType.Form,
       Icon: VIEW_ICON_MAP[ViewType.Form],
     },
-    // 工单视图:快捷入口,本质=表单视图预置 workOrderMode(旧「工单模式」开关仍保留,方案B)。
+    // 作品提交视图:快捷入口,本质=表单视图预置 workOrderMode(旧「工单模式」开关仍保留,方案B)。
     {
       name: t('view.category.workOrder'),
       type: ViewType.Form,

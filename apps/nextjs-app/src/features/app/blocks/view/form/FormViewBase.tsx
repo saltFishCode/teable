@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import { formSubmit } from '@teable/openapi';
-import { useViewId, useTableId, useIsMobile, useTablePermission } from '@teable/sdk/hooks';
+import { useView, useViewId, useTableId, useIsMobile, useTablePermission } from '@teable/sdk/hooks';
 import { FormMode, useFormModeStore } from '../tool-bar/store';
 import { FormEditor, FormPreviewer } from './components';
 import { generateUniqLocalKey } from './util';
@@ -8,6 +8,7 @@ import { generateUniqLocalKey } from './util';
 export const FormViewBase = () => {
   const tableId = useTableId();
   const activeViewId = useViewId();
+  const view = useView();
   const { modeMap } = useFormModeStore();
   const isMobile = useIsMobile();
   const permission = useTablePermission();
@@ -22,7 +23,8 @@ export const FormViewBase = () => {
 
   const modeKey = generateUniqLocalKey(tableId, activeViewId);
   const mode = modeMap[modeKey] ?? FormMode.Edit;
-  const isEditMode = permission['view|update'] && mode === FormMode.Edit;
+  const workOrderMode = Boolean(view?.options?.workOrderMode);
+  const isEditMode = permission['view|update'] && (workOrderMode || mode === FormMode.Edit);
 
   const submitForm = async (fields: Record<string, unknown>) => {
     if (!tableId || !activeViewId) return;

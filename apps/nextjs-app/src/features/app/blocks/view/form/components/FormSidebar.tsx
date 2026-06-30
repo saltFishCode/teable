@@ -151,14 +151,14 @@ export const FormSidebar: FC<IFormSidebarProps> = (props) => {
       <div className="mb-2 flex justify-between px-4">
         <h2 className="text-base font-medium">{t('table:form.fieldsManagement')}</h2>
         <div>
-          <Button
+          {/* <Button
             variant={'ghost'}
             size={'xs'}
             disabled={!hiddenFields.length}
             onClick={() => onFieldsVisibleChange(hiddenFields, true)}
           >
             {t('table:form.addAll')}
-          </Button>
+          </Button> */}
           <Button
             variant={'ghost'}
             size={'xs'}

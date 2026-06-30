@@ -1,7 +1,7 @@
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { generateAttachmentId } from '@teable/core';
-import { Pencil, Plus, Share2, Undo2 } from '@teable/icons';
+import { Pencil, Plus, Undo2 } from '@teable/icons';
 import type { INotifyVo } from '@teable/openapi';
 import { UploadType } from '@teable/openapi';
 import type { IFile } from '@teable/sdk/components';
@@ -14,17 +14,16 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  Switch,
   Textarea,
   cn,
 } from '@teable/ui-lib/shadcn';
 import { useTranslation } from 'next-i18next';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FieldOperator } from '@/features/app/components/field-setting';
 import { usePreviewUrl } from '@/features/app/hooks/usePreviewUrl';
 import { tableConfig } from '@/features/i18n/table.config';
 import { useFieldSettingStore } from '../../field/useFieldSettingStore';
-import { UnifiedShareDialog } from '../../tool-bar/UnifiedShareDialog';
+import { getEmbedUrl, getShareUrl, ShareViewContent } from '../../tool-bar/ShareViewContent';
 import { FORM_EDITOR_DROPPABLE_ID } from '../constant';
 import { DroppableContainer } from './Drag';
 import { FormFieldEditor } from './FormFieldEditor';
@@ -50,11 +49,13 @@ export const FormEditorMain = (props: { fields: IFieldInstance[] }) => {
   const [logoUrl, setLogoUrl] = useState(view?.options?.logoUrl ?? '');
   const [submitLabel, setSubmitLabel] = useState(view?.options?.submitLabel);
   const [workOrderMode, setWorkOrderMode] = useState(view?.options?.workOrderMode ?? false);
-  const [shareOpen, setShareOpen] = useState(false);
 
   const { setNodeRef } = useDroppable({ id: FORM_EDITOR_DROPPABLE_ID });
   const { t } = useTranslation(tableConfig.i18nNamespaces);
   const previewUrl = usePreviewUrl();
+  const sharePreviewUrl = useMemo(() => {
+    return view?.shareId ? getEmbedUrl(getShareUrl({ shareId: view.shareId })) : undefined;
+  }, [view?.shareId]);
 
   useEffect(() => {
     if (viewRef.current == null) return;
@@ -144,29 +145,51 @@ export const FormEditorMain = (props: { fields: IFieldInstance[] }) => {
     }
   };
 
-  const onWorkOrderModeChange = async (checked: boolean) => {
-    setWorkOrderMode(checked);
-    await view.updateOption({ workOrderMode: checked });
-  };
-
   return (
     <div className="w-full overflow-y-auto bg-muted sm:py-8">
       <div className="relative mx-auto flex w-full max-w-screen-sm flex-col items-center overflow-hidden border bg-background pb-10 shadow-[0_10px_30px_-10px_rgba(0,0,0,0.1),0_5px_15px_-5px_rgba(0,0,0,0.05)] sm:rounded-[16px]">
         {workOrderMode ? (
-          // 工单模式:无需普通表单预览,中间只留说明 + 分享按钮(下方「工单模式」开关仍保留,可关闭)
-          <div className="flex w-full flex-col items-center">
-            <div className="h-20 w-full bg-gradient-to-r from-blue-500 to-green-500" />
-            <div className="flex w-full flex-col items-center gap-3 p-12 text-center">
-              <div className="text-xl font-semibold">工单提交视图</div>
-              <p className="max-w-md text-sm text-muted-foreground">
-                该视图走「制片模板工单」逻辑:提交者凭分享链接登录后,按 项目 → 下发日期 → 镜头号 →
-                工序 填报,系统自动按工序行更新 /
-                新增并填人员·纳期。无需配置表单字段,点下方「分享」生成链接发给填报人即可。
+          <div className="flex w-full flex-col">
+            <div className="border-b bg-muted/40 px-8 py-6">
+              <div className="text-xl font-semibold">作品提交视图</div>
+              <p className="mt-2 text-sm text-muted-foreground">
+                配置分享链接后，提交人员通过分享页按项目、镜头号和工序填报作品。
               </p>
-              <Button onClick={() => setShareOpen(true)}>
-                <Share2 className="mr-1 size-4" />
-                {t('table:toolbar.others.share.label')}
-              </Button>
+            </div>
+
+            <div className="w-full px-8 py-6">
+              <div className="rounded-md border bg-background px-4">
+                <ShareViewContent forceRequireLoginSubmit />
+              </div>
+
+              <div className="mt-6 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-medium">
+                      {t('table:toolbar.others.share.embedPreview')}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      预览提交人员打开分享链接后看到的作品提交页面。
+                    </div>
+                  </div>
+                </div>
+
+                <div className="h-[520px] overflow-hidden rounded-md border bg-background">
+                  {view.enableShare && sharePreviewUrl ? (
+                    <iframe
+                      key={sharePreviewUrl}
+                      src={sharePreviewUrl}
+                      title="work order share preview"
+                      className="size-full"
+                      style={{ border: 0 }}
+                    />
+                  ) : (
+                    <div className="flex size-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
+                      开启分享后将在这里显示 iframe 预览。
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
         ) : (
@@ -353,26 +376,20 @@ export const FormEditorMain = (props: { fields: IFieldInstance[] }) => {
           </>
         )}
 
-        {/* 工单模式开关(路线A):开启后该分享表单走「制片模板工单」逻辑 */}
-        <div className="mb-8 w-full px-12">
+        {/* 作品提交模式开关(路线A):开启后该分享表单走「制片模板工单」逻辑 */}
+        {/* <div className="mb-8 w-full px-12">
           <div className="flex items-center justify-between rounded-md border p-3">
             <div className="pr-3">
-              <div className="text-sm font-medium">工单模式</div>
+              <div className="text-sm font-medium">作品提交模式</div>
               <div className="text-xs text-muted-foreground">
                 开启后分享此表单走「制片模板工单」逻辑(级联定位镜头号 / 按工序填报 /
                 提交自动行更新或新增 / 自动填人员·纳期),而非普通新增表单。
               </div>
             </div>
-            <Switch checked={workOrderMode} onCheckedChange={onWorkOrderModeChange} />
+            <Switch checked={workOrderMode} onCheckedChange={onWorkOrderModeChange}/>
           </div>
-        </div>
+        </div> */}
       </div>
-      <UnifiedShareDialog
-        open={shareOpen}
-        onOpenChange={setShareOpen}
-        defaultTab="view"
-        showTabs={false}
-      />
     </div>
   );
 };

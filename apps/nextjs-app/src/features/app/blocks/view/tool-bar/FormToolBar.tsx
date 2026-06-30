@@ -48,12 +48,14 @@ const FormShareButton = ({ disabled }: { disabled: boolean }) => {
 export const FormToolBar: React.FC = () => {
   const tableId = useTableId();
   const currentViewId = useViewId();
+  const view = useView();
   const { modeMap, setModeMap } = useFormModeStore();
   const modeKey = generateUniqLocalKey(tableId, currentViewId);
   const currentMode = modeMap[modeKey] ?? FormMode.Edit;
   const permission = useTablePermission();
   const isEditable = permission['view|update'];
   const { t } = useTranslation(tableConfig.i18nNamespaces);
+  const workOrderMode = Boolean(view?.options?.workOrderMode);
 
   const setFormMode = (mode: FormMode) => {
     if (!tableId || !currentViewId) return;
@@ -76,6 +78,10 @@ export const FormToolBar: React.FC = () => {
     ],
     [t]
   );
+
+  if (workOrderMode) {
+    return null;
+  }
 
   return (
     <div className="flex flex-wrap items-center justify-end border-y px-4 py-2 @container/toolbar sm:justify-between">
