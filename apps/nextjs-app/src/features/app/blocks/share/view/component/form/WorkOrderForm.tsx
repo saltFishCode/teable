@@ -47,6 +47,37 @@ interface IWorkOrderSubmitResult {
   seq?: number;
 }
 
+const ALL_DISPATCH_DATES_VALUE = '__all_dispatch_dates__';
+
+const formatDisplayDateTime = (value: string) => {
+  if (!value) {
+    return '—';
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return value;
+  }
+  if (/^\d{4}-\d{2}-\d{2}T00:00:00(?:\.000)?Z$/.test(value)) {
+    return value.slice(0, 10);
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const getPart = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? '';
+  return `${getPart('year')}-${getPart('month')}-${getPart('day')} ${getPart('hour')}:${getPart(
+    'minute'
+  )}`;
+};
+
 const deriveSelections = (
   options: IWorkOrderOptions | undefined,
   lookup: IWorkOrderLookupResult | undefined,
@@ -55,8 +86,12 @@ const deriveSelections = (
   process: string
 ) => {
   const dates = project ? options?.datesByProject[project] ?? [] : [];
-  const shots =
-    project && dispatchDate ? options?.shotsByProjectDate[project]?.[dispatchDate] ?? [] : [];
+  const shotsByDate = project ? options?.shotsByProjectDate[project] ?? {} : {};
+  const shots = project
+    ? dispatchDate
+      ? shotsByDate[dispatchDate] ?? []
+      : [...new Set(Object.values(shotsByDate).flat())].sort((a, b) => a.localeCompare(b))
+    : [];
   return {
     projects: options?.projects ?? [],
     dates,
@@ -112,6 +147,7 @@ export const WorkOrderForm: React.FC<IWorkOrderFormProps> = ({
   const [process, setProcess] = useState('');
   const [piecework, setPiecework] = useState('');
   const [attachments, setAttachments] = useState<IAttachmentCellValue>([]);
+  const [currentTime, setCurrentTime] = useState(() => new Date());
 
   const resetStageInputs = () => {
     setProcess('');
@@ -152,6 +188,34 @@ export const WorkOrderForm: React.FC<IWorkOrderFormProps> = ({
   const sessionUserDisplayName = getUserDisplayName(user);
   const authUserDisplayName = getUserDisplayName(authUser);
   const displayUserName = authUserDisplayName || sessionUserDisplayName || '—';
+  const currentTimeText = formatDisplayDateTime(currentTime.toISOString());
+
+  useEffect(() => {
+    const syncCurrentTime = () => setCurrentTime(new Date());
+    const cleanup: { interval?: number } = {};
+    const nextMinuteDelay = 60000 - (Date.now() % 60000);
+    const timeout = window.setTimeout(() => {
+      syncCurrentTime();
+      const interval = window.setInterval(syncCurrentTime, 60000);
+      cleanup.interval = interval;
+    }, nextMinuteDelay);
+    return () => {
+      window.clearTimeout(timeout);
+      if (cleanup.interval !== undefined) {
+        window.clearInterval(cleanup.interval);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!shotNo || shots.includes(shotNo)) {
+      return;
+    }
+    setShotNo('');
+    setProcess('');
+    setPiecework('');
+    setAttachments([]);
+  }, [shotNo, shots]);
 
   useEffect(() => {
     console.debug('[WorkOrderForm] user snapshot', {
@@ -233,13 +297,13 @@ export const WorkOrderForm: React.FC<IWorkOrderFormProps> = ({
         <div className="overflow-hidden rounded-xl border bg-background shadow-sm">
           <div className="h-20 bg-gradient-to-r from-blue-500 to-green-500" />
           <div className="space-y-4 p-6">
-            <div className="-mt-1 text-lg font-semibold">工单提交</div>
+            <div className="-mt-1 text-lg font-semibold">作品提交</div>
             <div className="-mt-3 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
               <span>来源表：{optionsQuery.data?.tableName || '—'}</span>
               <span>提交人：{displayUserName}</span>
             </div>
 
-            {/* 级联：项目 → 下发日期 → 镜头号 */}
+            {/* 级联：项目 → 镜头号；下发日期仅作辅助筛选 */}
             <div className="grid grid-cols-3 gap-2">
               <div className="space-y-1.5">
                 <Label className="text-xs text-muted-foreground">项目</Label>
@@ -265,23 +329,22 @@ export const WorkOrderForm: React.FC<IWorkOrderFormProps> = ({
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs text-muted-foreground">下发日期</Label>
+                <Label className="text-xs text-muted-foreground">下发日期（可选）</Label>
                 <Select
-                  value={dispatchDate}
+                  value={dispatchDate || ALL_DISPATCH_DATES_VALUE}
                   onValueChange={(value) => {
-                    setDispatchDate(value);
-                    setShotNo('');
-                    resetStageInputs();
+                    setDispatchDate(value === ALL_DISPATCH_DATES_VALUE ? '' : value);
                   }}
                   disabled={!project}
                 >
                   <SelectTrigger className="bg-background">
-                    <SelectValue placeholder="下发日期" />
+                    <SelectValue placeholder="全部日期" />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value={ALL_DISPATCH_DATES_VALUE}>全部日期</SelectItem>
                     {dates.map((item) => (
                       <SelectItem key={item} value={item}>
-                        {item}
+                        {formatDisplayDateTime(item)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -295,7 +358,7 @@ export const WorkOrderForm: React.FC<IWorkOrderFormProps> = ({
                     setShotNo(value);
                     resetStageInputs();
                   }}
-                  disabled={!dispatchDate}
+                  disabled={!project}
                 >
                   <SelectTrigger className="bg-background">
                     <SelectValue placeholder="镜头号" />
@@ -321,6 +384,7 @@ export const WorkOrderForm: React.FC<IWorkOrderFormProps> = ({
                     <span>序号：{readonlyRow.seq || '-'}</span>
                     <span>分类：{readonlyRow.category || '-'}</span>
                     <span>集数：{readonlyRow.episode || '-'}</span>
+                    <span>下发日期：{formatDisplayDateTime(readonlyRow.dispatchDate)}</span>
                   </div>
                 ) : (
                   <span className="text-destructive">未找到该镜头号对应行</span>
@@ -394,7 +458,7 @@ export const WorkOrderForm: React.FC<IWorkOrderFormProps> = ({
                 </div>
                 <div className="text-xs text-muted-foreground">
                   人员：{displayUserName === '—' ? '当前登录用户' : displayUserName}（自动） ·
-                  纳期：提交时自动填当前时间
+                  纳期：{currentTimeText}（提交时取当前时间）
                 </div>
               </div>
             )}
