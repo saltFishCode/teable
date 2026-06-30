@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { IAttachmentCellValue } from '@teable/core';
-import { axios } from '@teable/openapi';
+import { isAnonymous, type IAttachmentCellValue } from '@teable/core';
+import { axios, type IUserMeVo } from '@teable/openapi';
 import { AttachmentManager } from '@teable/sdk/components';
 import { UploadAttachment } from '@teable/sdk/components/editor/attachment/upload-attachment/UploadAttachment';
 import { useSession } from '@teable/sdk/hooks';
@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from '@teable/ui-lib/shadcn';
 import { toast } from '@teable/ui-lib/shadcn/ui/sonner';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 // 路线A:分享表单的「制片模板工单」表单(级联→回显→工序条件字段→提交判空更新/新增)。
 // 后端复用 FormSubmissionService,经 /share/:shareId/view/work-order/* 端点(tableId 由 shareId 解析)。
@@ -79,9 +79,25 @@ interface IWorkOrderFormProps {
   shareId: string;
   // 未登录时(needLogin)不发请求,登录后再拉级联数据
   ready?: boolean;
+  authUser?: IUserMeVo;
+  needLogin?: boolean;
+  isAuthLoading?: boolean;
 }
 
-export const WorkOrderForm: React.FC<IWorkOrderFormProps> = ({ shareId, ready = true }) => {
+const getUserDisplayName = (user?: { id?: string; name?: string; email?: string | null }) => {
+  if (!user?.id || isAnonymous(user.id)) {
+    return undefined;
+  }
+  return user.name || user.email || undefined;
+};
+
+export const WorkOrderForm: React.FC<IWorkOrderFormProps> = ({
+  shareId,
+  ready = true,
+  authUser,
+  needLogin = false,
+  isAuthLoading = false,
+}) => {
   const { user } = useSession();
   const queryClient = useQueryClient();
   const attachmentManager = useMemo(() => {
@@ -133,9 +149,51 @@ export const WorkOrderForm: React.FC<IWorkOrderFormProps> = ({ shareId, ready = 
     process
   );
 
+  const sessionUserDisplayName = getUserDisplayName(user);
+  const authUserDisplayName = getUserDisplayName(authUser);
+  const displayUserName = authUserDisplayName || sessionUserDisplayName || '—';
+
+  useEffect(() => {
+    console.debug('[WorkOrderForm] user snapshot', {
+      shareId,
+      ready,
+      needLogin,
+      isAuthLoading,
+      displayUserName,
+      authUser: authUser
+        ? {
+            id: authUser.id,
+            name: authUser.name,
+            email: authUser.email,
+          }
+        : null,
+      sessionUser: user
+        ? {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            isAnonymous: isAnonymous(user.id),
+          }
+        : null,
+    });
+  }, [authUser, displayUserName, isAuthLoading, needLogin, ready, shareId, user]);
+
   const submitMutation = useMutation({
-    mutationFn: () =>
-      axios
+    mutationFn: () => {
+      console.debug('[WorkOrderForm] submit start', {
+        shareId,
+        ready,
+        displayUserName,
+        authUserId: authUser?.id,
+        sessionUserId: user?.id,
+        project,
+        dispatchDate,
+        shotNo,
+        process,
+        piecework,
+        attachmentCount: attachments.length,
+      });
+      return axios
         .post<IWorkOrderSubmitResult>(`/share/${shareId}/view/work-order/submit`, {
           shotNo,
           project: project || undefined,
@@ -144,13 +202,24 @@ export const WorkOrderForm: React.FC<IWorkOrderFormProps> = ({ shareId, ready = 
           piecework: piecework ? Number(piecework) : undefined,
           attachments,
         })
-        .then((res) => res.data),
+        .then((res) => res.data);
+    },
     onSuccess: async (data) => {
+      console.debug('[WorkOrderForm] submit success', {
+        shareId,
+        result: data,
+        displayUserName,
+      });
       await queryClient.invalidateQueries({ queryKey: ['share-work-order-lookup', shareId] });
       toast.success(buildSubmitToast(data, shotNo));
       resetStageInputs();
     },
     onError: (error: unknown) => {
+      console.error('[WorkOrderForm] submit error', {
+        shareId,
+        displayUserName,
+        error,
+      });
       const message = error instanceof Error ? error.message : '未知错误';
       toast.error(`提交失败：${message}`);
     },
@@ -167,7 +236,7 @@ export const WorkOrderForm: React.FC<IWorkOrderFormProps> = ({ shareId, ready = 
             <div className="-mt-1 text-lg font-semibold">工单提交</div>
             <div className="-mt-3 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
               <span>来源表：{optionsQuery.data?.tableName || '—'}</span>
-              <span>提交人：{user?.name || '—'}</span>
+              <span>提交人：{displayUserName}</span>
             </div>
 
             {/* 级联：项目 → 下发日期 → 镜头号 */}
@@ -324,7 +393,8 @@ export const WorkOrderForm: React.FC<IWorkOrderFormProps> = ({ shareId, ready = 
                   />
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  人员：{user?.name ?? '当前登录用户'}（自动） · 纳期：提交时自动填当前时间
+                  人员：{displayUserName === '—' ? '当前登录用户' : displayUserName}（自动） ·
+                  纳期：提交时自动填当前时间
                 </div>
               </div>
             )}

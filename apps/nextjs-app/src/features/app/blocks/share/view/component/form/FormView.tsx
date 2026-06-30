@@ -6,7 +6,7 @@ import { SessionProvider, ShareViewContext } from '@teable/sdk/context';
 import { Button } from '@teable/ui-lib';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'next-i18next';
-import { useContext, useMemo } from 'react';
+import { useContext, useEffect, useMemo } from 'react';
 import { FormPreviewer } from '@/features/app/blocks/view/form/components';
 import { shareConfig } from '@/features/i18n/share.config';
 import { FormViewBase } from './FormViewBase';
@@ -61,11 +61,39 @@ export const FormView = () => {
     };
   }, [authUser]);
 
+  useEffect(() => {
+    console.debug('[ShareFormView] auth state', {
+      shareId,
+      workOrderMode: Boolean(workOrderMode),
+      requireLogin,
+      isAuthLoading,
+      needLogin,
+      authUser: authUser
+        ? {
+            id: authUser.id,
+            name: authUser.name,
+            email: authUser.email,
+          }
+        : null,
+      sessionUser: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+      },
+    });
+  }, [authUser, isAuthLoading, needLogin, requireLogin, shareId, user, workOrderMode]);
+
   return (
     <div className="relative flex size-full">
       <SessionProvider user={user} disabledApi>
         {workOrderMode ? (
-          <WorkOrderForm shareId={shareId} ready={!needLogin} />
+          <WorkOrderForm
+            shareId={shareId}
+            ready={!needLogin}
+            authUser={authUser}
+            needLogin={needLogin}
+            isAuthLoading={isAuthLoading}
+          />
         ) : embed ? (
           <FormViewBase submit={needLogin ? undefined : onSubmit} />
         ) : (
