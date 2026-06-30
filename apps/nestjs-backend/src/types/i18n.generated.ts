@@ -4806,6 +4806,8 @@ export type I18nTranslations = {
             "downloadAllAttachments": string;
             "rowColor": string;
             "rowColorClear": string;
+            "cellColor": string;
+            "cellColorClear": string;
         };
         "connection": {
             "title": string;
@@ -4834,6 +4836,7 @@ export type I18nTranslations = {
                 "kanban": string;
                 "gallery": string;
                 "calendar": string;
+                "workOrder": string;
             };
             "crash": {
                 "title": string;

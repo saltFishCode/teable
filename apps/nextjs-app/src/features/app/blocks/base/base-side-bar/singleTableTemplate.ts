@@ -1,9 +1,4 @@
-import {
-  defaultDatetimeFormatting,
-  FieldType,
-  TimeFormatting,
-  type IFieldRo,
-} from '@teable/core';
+import { defaultDatetimeFormatting, FieldType, TimeFormatting, type IFieldRo } from '@teable/core';
 import { BaseNodeResourceType } from '@teable/openapi';
 import { getNodeName, ROOT_ID } from '../base-node/hooks';
 import type { TreeItemData } from '../base-node/hooks';
@@ -90,6 +85,15 @@ const createDateField = (name: string, extra?: Partial<IFieldRo>): IFieldRo => (
   ...extra,
 });
 
+const createUserField = (name: string): IFieldRo => ({
+  name,
+  type: FieldType.User,
+  options: {
+    isMultiple: false,
+    shouldNotify: false,
+  },
+});
+
 const default24HourDateFieldOptions: IFieldRo['options'] = {
   formatting: {
     ...defaultDatetimeFormatting,
@@ -100,6 +104,11 @@ const default24HourDateFieldOptions: IFieldRo['options'] = {
 const createLongTextField = (name: string): IFieldRo => ({
   name,
   type: FieldType.LongText,
+});
+
+const createAttachmentField = (name: string): IFieldRo => ({
+  name,
+  type: FieldType.Attachment,
 });
 
 const createProductionStatusField = (name: string): IFieldRo => ({
@@ -115,7 +124,12 @@ const createSettlementStatusField = (name: string): IFieldRo => ({
 });
 
 export const buildProductionTemplateFields = (): IFieldRo[] => [
-  { name: '序号', type: FieldType.Number, isPrimary: true, options: { formatting: { type: 'decimal', precision: 0 } } } as IFieldRo,
+  {
+    name: '序号',
+    type: FieldType.Number,
+    isPrimary: true,
+    options: { formatting: { type: 'decimal', precision: 0 } },
+  } as IFieldRo,
   createTextField('项目名'),
   createDateField('下发日期', { options: default24HourDateFieldOptions }),
   createTextField('分类'),
@@ -126,9 +140,10 @@ export const buildProductionTemplateFields = (): IFieldRo[] => [
   createDateField('一原纳期'),
   createNumberField('一原卡数'),
   createTextField('一原等级'),
-  createTextField('一原人员'),
+  createUserField('一原人员'),
   createNumberField('一原个人计件'),
-  createTextField('一原检查人员'),
+  createAttachmentField('一原产物'),
+  createUserField('一原检查人员'),
   createProductionStatusField('一原制作状态'),
   createSettlementStatusField('一原结算状态'),
   createLongTextField('一原备注'),
@@ -136,8 +151,9 @@ export const buildProductionTemplateFields = (): IFieldRo[] => [
   createDateField('一原作监纳期'),
   createNumberField('一原作监卡数'),
   createTextField('一原作监等级'),
-  createTextField('一原作监人员'),
+  createUserField('一原作监人员'),
   createNumberField('一原作监个人计件'),
+  createAttachmentField('一原作监产物'),
   createProductionStatusField('一原作监制作状态'),
   createSettlementStatusField('一原作监结算状态'),
   createLongTextField('一原作监备注'),
@@ -145,8 +161,9 @@ export const buildProductionTemplateFields = (): IFieldRo[] => [
   createDateField('二原纳期'),
   createNumberField('二原卡数'),
   createTextField('二原等级'),
-  createTextField('二原人员'),
+  createUserField('二原人员'),
   createNumberField('二原个人计件'),
+  createAttachmentField('二原产物'),
   createProductionStatusField('二原制作状态'),
   createSettlementStatusField('二原结算状态'),
   createLongTextField('二原备注'),
@@ -154,8 +171,9 @@ export const buildProductionTemplateFields = (): IFieldRo[] => [
   createDateField('二原作监纳期'),
   createNumberField('二原作监卡数'),
   createTextField('二原作监等级'),
-  createTextField('二原作监人员'),
+  createUserField('二原作监人员'),
   createNumberField('二原作监个人计件'),
+  createAttachmentField('二原作监产物'),
   createProductionStatusField('二原作监制作状态'),
   createSettlementStatusField('二原作监结算状态'),
   createLongTextField('二原作监备注'),
@@ -163,25 +181,27 @@ export const buildProductionTemplateFields = (): IFieldRo[] => [
   createDateField('动画纳期'),
   createNumberField('动画张数'),
   createTextField('动画等级'),
-  createTextField('动画人员'),
+  createUserField('动画人员'),
   createLongTextField('动画备注'),
   createNumberField('动画个人计件'),
+  createAttachmentField('动画产物'),
   createProductionStatusField('动画制作状态'),
   createSettlementStatusField('动画结算状态'),
   createNumberField('动检张数'),
-  createTextField('动检人员'),
+  createUserField('动检人员'),
   createProductionStatusField('动检状态'),
 
   createDateField('上色纳期'),
   createNumberField('上色张数'),
   createTextField('上色等级'),
-  createTextField('上色人员'),
+  createUserField('上色人员'),
   createLongTextField('上色备注'),
   createNumberField('上色个人计件'),
+  createAttachmentField('上色产物'),
   createProductionStatusField('上色制作状态'),
   createSettlementStatusField('上色结算状态'),
   createNumberField('色检张数'),
-  createTextField('色检人员'),
+  createUserField('色检人员'),
   createProductionStatusField('色检状态'),
 
   createTextField('提交制片'),

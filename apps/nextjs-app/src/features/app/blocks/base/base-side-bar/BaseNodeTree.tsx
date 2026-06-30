@@ -39,7 +39,17 @@ import {
   TooltipTrigger,
 } from '@teable/ui-lib/shadcn/ui/tooltip';
 import { Tree, TreeDragLine, TreeItem, TreeItemLabel } from '@teable/ui-lib/shadcn/ui/tree';
-import { Check, ChevronDownIcon, Copy, CopyPlus, Pencil, ShieldCheck, Trash, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDownIcon,
+  Copy,
+  CopyPlus,
+  Pencil,
+  RefreshCw,
+  ShieldCheck,
+  Trash,
+  X,
+} from 'lucide-react';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'next-i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -82,6 +92,7 @@ import {
   getSingleTableTemplateItems,
   SINGLE_TABLE_TEMPLATE_FOLDER_NAME,
 } from './singleTableTemplate';
+import { TableTemplateUpdateDialog } from './TableTemplateUpdateDialog';
 
 const INDENTATION_WIDTH = 24;
 const GROUP_ACTIVE_WIDTH_CLS =
@@ -185,6 +196,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
         renameTemplateHint: '重命名模板',
         duplicateTemplateHint: '复制模板',
         createTableFromTemplateHint: '从模板新增表',
+        updateTableFromTemplateHint: '模板更新',
         deleteTemplateHint: '删除模板',
       }
     : {
@@ -203,6 +215,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
         renameTemplateHint: 'Rename template',
         duplicateTemplateHint: 'Duplicate template',
         createTableFromTemplateHint: 'Create table from template',
+        updateTableFromTemplateHint: 'Update from template',
         deleteTemplateHint: 'Delete template',
       };
   const baseId = useBaseId() as string;
@@ -504,7 +517,8 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
   );
   const singleTableTemplates = useMemo(() => getSingleTableTemplateItems(treeItems), [treeItems]);
   const hasDefaultProductionTemplate = useMemo(
-    () => singleTableTemplates.some((template) => template.name === DEFAULT_PRODUCTION_TEMPLATE_NAME),
+    () =>
+      singleTableTemplates.some((template) => template.name === DEFAULT_PRODUCTION_TEMPLATE_NAME),
     [singleTableTemplates]
   );
   const hiddenTemplateNodeIds = useMemo(() => {
@@ -568,20 +582,23 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
     [baseId, invalidateMenu, t]
   );
 
-  const ensureSingleTableTemplateFolder = useCallback(async (silent?: boolean) => {
-    const existingFolder = getSingleTableTemplateFolder(treeItemsRef.current);
-    if (existingFolder) {
-      return existingFolder;
-    }
+  const ensureSingleTableTemplateFolder = useCallback(
+    async (silent?: boolean) => {
+      const existingFolder = getSingleTableTemplateFolder(treeItemsRef.current);
+      if (existingFolder) {
+        return existingFolder;
+      }
 
-    const createNodeFn = silent ? createTemplateNodeSilently : curdHooks.createNode;
+      const createNodeFn = silent ? createTemplateNodeSilently : curdHooks.createNode;
 
-    return await createNodeFn({
-      resourceType: BaseNodeResourceType.Folder,
-      parentId: ROOT_ID,
-      name: SINGLE_TABLE_TEMPLATE_FOLDER_NAME,
-    });
-  }, [createTemplateNodeSilently, curdHooks]);
+      return await createNodeFn({
+        resourceType: BaseNodeResourceType.Folder,
+        parentId: ROOT_ID,
+        name: SINGLE_TABLE_TEMPLATE_FOLDER_NAME,
+      });
+    },
+    [createTemplateNodeSilently, curdHooks]
+  );
 
   const createSingleTableTemplate = useCallback(async () => {
     const folder = await ensureSingleTableTemplateFolder();
@@ -596,58 +613,66 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
       views: [{ name: tTable('view.category.table'), type: ViewType.Grid }],
       name: singleTableTemplateText.defaultName,
     });
-  }, [curdHooks, ensureSingleTableTemplateFolder, fieldRos, singleTableTemplateText.defaultName, tTable]);
+  }, [
+    curdHooks,
+    ensureSingleTableTemplateFolder,
+    fieldRos,
+    singleTableTemplateText.defaultName,
+    tTable,
+  ]);
 
-  const applyProductionTemplateFreeze = useCallback(
-    async (node: IBaseNodeVo) => {
-      if (node.resourceType !== BaseNodeResourceType.Table) {
-        return;
-      }
-
-      const viewId = node.resourceMeta?.defaultViewId;
-      if (!viewId) {
-        return;
-      }
-
-      const { data: fields } = await getFields(node.resourceId);
-      const frozenField = fields.find((field) => field.name === PRODUCTION_TEMPLATE_FROZEN_FIELD_NAME);
-      if (!frozenField) {
-        return;
-      }
-
-      await updateViewOptions(node.resourceId, viewId, {
-        options: {
-          frozenFieldId: frozenField.id,
-          frozenColumnCount: PRODUCTION_TEMPLATE_FROZEN_COLUMN_COUNT,
-        },
-      });
-    },
-    []
-  );
-
-  const createDefaultProductionTemplate = useCallback(async (silent?: boolean) => {
-    const folder = await ensureSingleTableTemplateFolder(silent);
-    if (!folder) {
+  const applyProductionTemplateFreeze = useCallback(async (node: IBaseNodeVo) => {
+    if (node.resourceType !== BaseNodeResourceType.Table) {
       return;
     }
 
-    const createNodeFn = silent ? createTemplateNodeSilently : curdHooks.createNode;
+    const viewId = node.resourceMeta?.defaultViewId;
+    if (!viewId) {
+      return;
+    }
 
-    const templateNode = await createNodeFn({
-      resourceType: BaseNodeResourceType.Table,
-      parentId: folder.id,
-      fields: buildProductionTemplateFields(),
-      views: buildProductionTemplateViews(tTable('view.category.table')),
-      name: DEFAULT_PRODUCTION_TEMPLATE_NAME,
+    const { data: fields } = await getFields(node.resourceId);
+    const frozenField = fields.find(
+      (field) => field.name === PRODUCTION_TEMPLATE_FROZEN_FIELD_NAME
+    );
+    if (!frozenField) {
+      return;
+    }
+
+    await updateViewOptions(node.resourceId, viewId, {
+      options: {
+        frozenFieldId: frozenField.id,
+        frozenColumnCount: PRODUCTION_TEMPLATE_FROZEN_COLUMN_COUNT,
+      },
     });
-    await applyProductionTemplateFreeze(templateNode);
-  }, [
-    applyProductionTemplateFreeze,
-    createTemplateNodeSilently,
-    curdHooks,
-    ensureSingleTableTemplateFolder,
-    tTable,
-  ]);
+  }, []);
+
+  const createDefaultProductionTemplate = useCallback(
+    async (silent?: boolean) => {
+      const folder = await ensureSingleTableTemplateFolder(silent);
+      if (!folder) {
+        return;
+      }
+
+      const createNodeFn = silent ? createTemplateNodeSilently : curdHooks.createNode;
+
+      const templateNode = await createNodeFn({
+        resourceType: BaseNodeResourceType.Table,
+        parentId: folder.id,
+        fields: buildProductionTemplateFields(),
+        views: buildProductionTemplateViews(tTable('view.category.table')),
+        name: DEFAULT_PRODUCTION_TEMPLATE_NAME,
+      });
+      await applyProductionTemplateFreeze(templateNode);
+    },
+    [
+      applyProductionTemplateFreeze,
+      createTemplateNodeSilently,
+      curdHooks,
+      ensureSingleTableTemplateFolder,
+      tTable,
+    ]
+  );
 
   useEffect(() => {
     if (!shouldAutoAddDefaultTemplate || isLoading || !canCreateTable) {
@@ -728,14 +753,22 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
     }
 
     const nextName = editingTemplateName.trim();
-    const currentTemplate = singleTableTemplates.find((template) => template.nodeId === editingTemplateNodeId);
+    const currentTemplate = singleTableTemplates.find(
+      (template) => template.nodeId === editingTemplateNodeId
+    );
 
     if (nextName && currentTemplate && nextName !== currentTemplate.name) {
       await curdHooks.updateNode(editingTemplateNodeId, { name: nextName });
     }
 
     cancelRenameTemplate();
-  }, [cancelRenameTemplate, curdHooks, editingTemplateName, editingTemplateNodeId, singleTableTemplates]);
+  }, [
+    cancelRenameTemplate,
+    curdHooks,
+    editingTemplateName,
+    editingTemplateNodeId,
+    singleTableTemplates,
+  ]);
 
   const deleteTemplate = useCallback(
     async (template: (typeof singleTableTemplates)[number]) => {
@@ -1161,6 +1194,25 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
                                   isContextMenuTarget ? 'w-auto' : 'w-0'
                                 )}
                               >
+                                {resourceType === BaseNodeResourceType.Table && (
+                                  <TableTemplateUpdateDialog
+                                    tableId={resourceId}
+                                    tableName={name}
+                                    templates={singleTableTemplates}
+                                    tooltipContent={
+                                      singleTableTemplateText.updateTableFromTemplateHint
+                                    }
+                                  >
+                                    <Button
+                                      variant="ghost"
+                                      size="icon-xs"
+                                      className="size-4 shrink-0 p-0"
+                                      disabled={!singleTableTemplates.length}
+                                    >
+                                      <RefreshCw className="size-full" />
+                                    </Button>
+                                  </TableTemplateUpdateDialog>
+                                )}
                                 {canCreateResource && (
                                   <BaseNodeAddResourceButton
                                     createNode={curdHooks.createNode}

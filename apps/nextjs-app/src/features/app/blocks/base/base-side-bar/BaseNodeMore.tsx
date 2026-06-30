@@ -39,7 +39,7 @@ import {
   Switch,
 } from '@teable/ui-lib/shadcn';
 import { toast } from '@teable/ui-lib/shadcn/ui/sonner';
-import { AppWindowMacIcon, CopyPlus, FileInputIcon, Pen, ShieldCheck, Trash } from 'lucide-react';
+import { AppWindowMacIcon, CopyPlus, Pen, RefreshCw, ShieldCheck, Trash } from 'lucide-react';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'next-i18next';
 import { useCallback, useMemo, useRef, useState } from 'react';
@@ -57,6 +57,8 @@ import type { TreeItemData } from '../base-node/hooks';
 import { findAdjacentNonFolderNode, getNodeUrl, useBaseNodeCrud } from '../base-node/hooks';
 import { useBaseNodeContext } from '../base-node/hooks/useBaseNodeContext';
 import { NodeShareDialog } from './NodeShareDialog';
+import { getSingleTableTemplateItems } from './singleTableTemplate';
+import { TableTemplateUpdateDialog } from './TableTemplateUpdateDialog';
 
 // Hook to get nodeId from resourceId
 const useNodeId = (resourceId: string) => {
@@ -433,6 +435,11 @@ export const TableOperation = (props: IBaseNodeMoreProps) => {
   const canTableTrashRead = basePermission?.['table|trash_read'];
   const nodeId = useNodeId(resourceId);
   const { treeItems } = useBaseNodeContext();
+  const singleTableTemplates = useMemo(() => getSingleTableTemplateItems(treeItems), [treeItems]);
+  const isTemplateTable = useMemo(
+    () => singleTableTemplates.some((item) => item.resourceId === resourceId),
+    [resourceId, singleTableTemplates]
+  );
   const loginApps = useMemo(() => {
     const node = Object.values(treeItems).find((n) => n.resourceId === resourceId);
     const meta = node?.resourceMeta as IBaseNodeTableResourceMeta | undefined;
@@ -636,6 +643,21 @@ export const TableOperation = (props: IBaseNodeMoreProps) => {
             onClick={() => setDuplicateSetting(true)}
           />
         )}
+        {menuPermission.updateTable && !isTemplateTable && singleTableTemplates.length > 0 && (
+          <TableTemplateUpdateDialog
+            tableId={resourceId}
+            tableName={table.name}
+            templates={singleTableTemplates}
+          >
+            <Button
+              variant="ghost"
+              className="h-auto w-full justify-start gap-3 rounded-none border-b p-3"
+            >
+              <RefreshCw className="size-4" />
+              <span>模板更新</span>
+            </Button>
+          </TableTemplateUpdateDialog>
+        )}
         {menuPermission.exportTable && (
           <ListMenuItem
             icon={<Download className="size-4" />}
@@ -757,7 +779,21 @@ export const TableOperation = (props: IBaseNodeMoreProps) => {
               {t('table:import.menu.duplicate')}
             </DropdownMenuItem>
           )}
-          {(menuPermission.updateTable || menuPermission.duplicateTable) &&
+          {menuPermission.updateTable && !isTemplateTable && singleTableTemplates.length > 0 && (
+            <TableTemplateUpdateDialog
+              tableId={resourceId}
+              tableName={table.name}
+              templates={singleTableTemplates}
+            >
+              <DropdownMenuItem>
+                <RefreshCw className="mr-2 size-4" />
+                模板更新
+              </DropdownMenuItem>
+            </TableTemplateUpdateDialog>
+          )}
+          {(menuPermission.updateTable ||
+            menuPermission.duplicateTable ||
+            (menuPermission.updateTable && !isTemplateTable && singleTableTemplates.length > 0)) &&
             menuPermission.exportTable && <DropdownMenuSeparator />}
 
           {menuPermission.exportTable && (
@@ -766,7 +802,7 @@ export const TableOperation = (props: IBaseNodeMoreProps) => {
               {t('table:import.menu.downAsCsv')}
             </DropdownMenuItem>
           )}
-          {menuPermission.importTable && (
+          {/* {menuPermission.importTable && (
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <FileInputIcon className="mr-2 size-4" />
@@ -795,7 +831,7 @@ export const TableOperation = (props: IBaseNodeMoreProps) => {
                 </DropdownMenuSubContent>
               </DropdownMenuPortal>
             </DropdownMenuSub>
-          )}
+          )} */}
 
           <DropdownMenuItem onClick={() => setApiDialogOpen(true)}>
             <Code2 className="mr-2 size-4" />
