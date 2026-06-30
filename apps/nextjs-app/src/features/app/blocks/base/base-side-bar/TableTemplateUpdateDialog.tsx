@@ -324,26 +324,28 @@ const buildPreviewRows = (
     return [];
   }
 
-  return records.flatMap((record) => {
-    const currentCell = record.fields?.[mismatchField.name];
-    const beforeValue = sourceField.cellValue2String(currentCell).trim();
-    if (!beforeValue) {
-      return [];
-    }
+  return records
+    .flatMap((record) => {
+      const currentCell = record.fields?.[mismatchField.name];
+      const beforeValue = sourceField.cellValue2String(currentCell).trim();
+      if (!beforeValue) {
+        return [];
+      }
 
-    const converted = targetField.convertStringToCellValue(
-      beforeValue,
-      mismatchField.templateField.type === FieldType.User ? { userSets } : undefined
-    );
-    const afterValue = converted == null ? '' : targetField.cellValue2String(converted);
+      const converted = targetField.convertStringToCellValue(
+        beforeValue,
+        mismatchField.templateField.type === FieldType.User ? { userSets } : undefined
+      );
+      const afterValue = converted == null ? '' : targetField.cellValue2String(converted);
 
-    return {
-      recordId: record.id,
-      beforeValue,
-      afterValue,
-      willBeEmpty: Boolean(beforeValue) && !afterValue,
-    };
-  });
+      return {
+        recordId: record.id,
+        beforeValue,
+        afterValue,
+        willBeEmpty: Boolean(beforeValue) && !afterValue,
+      };
+    })
+    .slice(0, 8);
 };
 
 const EmptyAnalysisState = ({ children }: { children: React.ReactNode }) => (
@@ -454,7 +456,7 @@ export const TableTemplateUpdateDialog = ({
           projection: selectedMismatchField ? [selectedMismatchField.name] : undefined,
           fieldKeyType: FieldKeyType.Name,
           cellFormat: CellFormat.Json,
-          take: 8,
+          take: 100,
         })
       ).data.records,
     enabled:

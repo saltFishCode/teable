@@ -90,7 +90,7 @@ const createUserField = (name: string): IFieldRo => ({
   type: FieldType.User,
   options: {
     isMultiple: false,
-    shouldNotify: false,
+    shouldNotify: true,
   },
 });
 
