@@ -1,8 +1,8 @@
 import { X } from '@teable/icons';
+import { isInvitationEmail } from '@teable/openapi';
 import { Button, cn } from '@teable/ui-lib';
 import { Trans, useTranslation } from 'next-i18next';
 import { useMemo, useState } from 'react';
-import { z } from 'zod';
 
 interface IInvite {
   className?: string;
@@ -51,7 +51,7 @@ export const Invite = (props: IInvite) => {
     if (
       ['Space', 'Enter'].includes(e.code) &&
       email &&
-      z.string().email().safeParse(email).success &&
+      isInvitationEmail(email) &&
       !inviteEmails.includes(email)
     ) {
       setEmail('');
@@ -64,7 +64,7 @@ export const Invite = (props: IInvite) => {
     setInviteEmails((inviteEmails) => inviteEmails.filter((inviteEmail) => email !== inviteEmail));
   };
 
-  const isEmailInputValid = useMemo(() => z.string().email().safeParse(email).success, [email]);
+  const isEmailInputValid = useMemo(() => isInvitationEmail(email), [email]);
 
   const EmailInvite = (
     <div>
@@ -85,7 +85,7 @@ export const Invite = (props: IInvite) => {
           <input
             className="h-6 flex-auto bg-background text-xs outline-none"
             placeholder={t('invite.dialog.emailPlaceholder')}
-            type="email"
+            type="text"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             onBlur={() => {

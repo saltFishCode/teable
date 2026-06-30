@@ -1,6 +1,6 @@
 import type { IBaseRole, IRole } from '@teable/core';
 import { ChevronLeft, UserPlus, X } from '@teable/icons';
-import { z } from '@teable/openapi';
+import { isInvitationEmail } from '@teable/openapi';
 import { Spin } from '@teable/ui-lib/base';
 import { Button } from '@teable/ui-lib/shadcn';
 import { useTranslation } from 'next-i18next';
@@ -34,7 +34,7 @@ export const EmailContent = ({
     if (
       ['Space', 'Enter'].includes(e.code) &&
       email &&
-      z.string().email().safeParse(email).success &&
+      isInvitationEmail(email) &&
       !inviteEmails.includes(email)
     ) {
       setEmail('');
@@ -47,7 +47,7 @@ export const EmailContent = ({
     setInviteEmails((inviteEmails) => inviteEmails.filter((inviteEmail) => email !== inviteEmail));
   };
 
-  const isEmailInputValid = useMemo(() => z.string().email().safeParse(email).success, [email]);
+  const isEmailInputValid = useMemo(() => isInvitationEmail(email), [email]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -77,7 +77,7 @@ export const EmailContent = ({
           <input
             className="h-6 flex-auto bg-background text-[13px] outline-none"
             placeholder={t('invite.dialog.emailPlaceholder')}
-            type="email"
+            type="text"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             onBlur={() => {

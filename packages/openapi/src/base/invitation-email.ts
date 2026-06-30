@@ -1,6 +1,7 @@
 import type { RouteConfig } from '@asteasolutions/zod-to-openapi';
 import { baseRolesSchema } from '@teable/core';
 import { axios } from '../axios';
+import { invitationEmailSchema } from '../invitation-email';
 import type { EmailInvitationVo } from '../space';
 import { registerRoute, urlBuilder } from '../utils';
 import { z } from '../zod';
@@ -8,7 +9,7 @@ import { z } from '../zod';
 export const EMAIL_BASE_INVITATION = '/base/{baseId}/invitation/email';
 
 export const emailBaseInvitationRoSchema = z.object({
-  emails: z.array(z.string().email()).min(1),
+  emails: z.array(invitationEmailSchema).min(1),
   role: baseRolesSchema,
 });
 

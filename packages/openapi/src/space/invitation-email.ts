@@ -1,13 +1,14 @@
 import type { RouteConfig } from '@asteasolutions/zod-to-openapi';
 import { roleSchema } from '@teable/core';
 import { axios } from '../axios';
+import { invitationEmailSchema } from '../invitation-email';
 import { registerRoute, urlBuilder } from '../utils';
 import { z } from '../zod';
 
 export const EMAIL_SPACE_INVITATION = '/space/{spaceId}/invitation/email';
 
 export const emailSpaceInvitationRoSchema = z.object({
-  emails: z.array(z.string().email()).min(1),
+  emails: z.array(invitationEmailSchema).min(1),
   role: roleSchema,
 });
 

@@ -13,6 +13,21 @@ const getCookieSecure = (value: string | undefined) => {
   return value === 'true';
 };
 
+const getEnv = (name: string) => {
+  const value = process.env[name]?.trim();
+  return value || undefined;
+};
+
+const getOidcEndSessionURL = () => {
+  const endSessionURL = getEnv('BACKEND_OIDC_END_SESSION_URL');
+  if (endSessionURL) {
+    return endSessionURL;
+  }
+
+  const issuer = getEnv('BACKEND_OIDC_ISSUER')?.replace(/\/$/, '');
+  return issuer ? `${issuer}/session/end` : undefined;
+};
+
 export const authConfig = registerAs('auth', () => ({
   jwt: {
     secret:
@@ -57,13 +72,15 @@ export const authConfig = registerAs('auth', () => ({
     callbackURL: process.env.BACKEND_GOOGLE_CALLBACK_URL,
   },
   oidc: {
-    issuer: process.env.BACKEND_OIDC_ISSUER,
-    authorizationURL: process.env.BACKEND_OIDC_AUTHORIZATION_URL,
-    tokenURL: process.env.BACKEND_OIDC_TOKEN_URL,
-    userInfoURL: process.env.BACKEND_OIDC_USER_INFO_URL,
-    clientID: process.env.BACKEND_OIDC_CLIENT_ID,
-    clientSecret: process.env.BACKEND_OIDC_CLIENT_SECRET,
-    callbackURL: process.env.BACKEND_OIDC_CALLBACK_URL,
+    issuer: getEnv('BACKEND_OIDC_ISSUER'),
+    authorizationURL: getEnv('BACKEND_OIDC_AUTHORIZATION_URL'),
+    tokenURL: getEnv('BACKEND_OIDC_TOKEN_URL'),
+    userInfoURL: getEnv('BACKEND_OIDC_USER_INFO_URL'),
+    clientID: getEnv('BACKEND_OIDC_CLIENT_ID'),
+    clientSecret: getEnv('BACKEND_OIDC_CLIENT_SECRET'),
+    callbackURL: getEnv('BACKEND_OIDC_CALLBACK_URL'),
+    endSessionURL: getOidcEndSessionURL(),
+    postLogoutRedirectURL: getEnv('BACKEND_OIDC_POST_LOGOUT_REDIRECT_URL'),
     other: process.env.BACKEND_OIDC_OTHER ? JSON.parse(process.env.BACKEND_OIDC_OTHER) : {},
   },
   signin: {

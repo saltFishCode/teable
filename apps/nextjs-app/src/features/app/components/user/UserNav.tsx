@@ -29,7 +29,12 @@ export const UserNav: React.FC<React.PropsWithChildren> = (props) => {
   const isCloud = useIsCloud();
 
   const loginOutClick = async () => {
-    await loginOut();
+    const response = await loginOut();
+    const redirectUrl = response.data?.redirectUrl;
+    if (redirectUrl) {
+      window.location.assign(redirectUrl);
+      return;
+    }
     router.push('/auth/login');
   };
 

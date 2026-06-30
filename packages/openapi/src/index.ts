@@ -14,6 +14,7 @@ export * from './attachment';
 export * from './auth';
 export * from './db-connection';
 export * from './invitation';
+export * from './invitation-email';
 export * from './share';
 export * from './notification';
 export * from './user';
