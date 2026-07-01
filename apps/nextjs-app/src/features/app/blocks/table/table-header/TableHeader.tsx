@@ -181,7 +181,7 @@ const RightActions = ({ setIsEditing }: { setIsEditing?: (isEditing: boolean) =>
               <span className="hidden @md/view-header:inline">{t('space:action.invite')}</span>
             </Button>
           </ShareBasePopover>
-          <Button asChild variant="ghost" size="icon-xs">
+          {/* <Button asChild variant="ghost" size="icon-xs">
             <Link
               href={t('help.mainLink')}
               title={t('help.title')}
@@ -190,7 +190,7 @@ const RightActions = ({ setIsEditing }: { setIsEditing?: (isEditing: boolean) =>
             >
               <HelpCircle className="size-4" />
             </Link>
-          </Button>
+          </Button> */}
           <BaseNodeMore
             resourceType={BaseNodeResourceType.Table}
             resourceId={tableId}

@@ -57,13 +57,13 @@ export const UserNav: React.FC<React.PropsWithChildren> = (props) => {
           <Settings className="size-4 shrink-0" />
           {t('settings.nav.settings')}
         </DropdownMenuItem>
-        <DropdownMenuItem className="flex gap-2" asChild>
+        {/* <DropdownMenuItem className="flex gap-2" asChild>
           <a href={t('help.mainLink')} target="_blank" rel="noreferrer">
             <HelpCircle className="size-4 shrink-0" />
             {t('help.title')}
           </a>
-        </DropdownMenuItem>
-        <DropdownMenuItem className="flex gap-2" asChild>
+        </DropdownMenuItem> */}
+        {/* <DropdownMenuItem className="flex gap-2" asChild>
           <a
             href="https://app.teable.ai/share/shrX1qxpciRUj1Jww2b/view"
             target="_blank"
@@ -72,7 +72,7 @@ export const UserNav: React.FC<React.PropsWithChildren> = (props) => {
             <MessageSquare className="size-4 shrink-0" />
             {t('settings.nav.contactSupport')}
           </a>
-        </DropdownMenuItem>
+        </DropdownMenuItem> */}
         {isCloud && (
           <DropdownMenuItem
             className="flex gap-2"
