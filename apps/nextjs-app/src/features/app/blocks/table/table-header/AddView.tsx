@@ -48,12 +48,12 @@ export const AddView: React.FC = () => {
       Icon: VIEW_ICON_MAP[ViewType.Form],
     },
     // 作品提交视图:快捷入口,本质=表单视图预置 workOrderMode(旧「工单模式」开关仍保留,方案B)。
-    {
-      name: t('view.category.workOrder'),
-      type: ViewType.Form,
-      Icon: VIEW_ICON_MAP[ViewType.Form],
-      options: { workOrderMode: true },
-    },
+    // {
+    //   name: t('view.category.workOrder'),
+    //   type: ViewType.Form,
+    //   Icon: VIEW_ICON_MAP[ViewType.Form],
+    //   options: { workOrderMode: true },
+    // },
   ];
 
   const onClick = (type: ViewType, name: string, options?: IViewRo['options']) => {
