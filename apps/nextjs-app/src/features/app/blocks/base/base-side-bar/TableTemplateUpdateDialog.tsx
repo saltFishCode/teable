@@ -47,8 +47,10 @@ interface ITableTemplateUpdateDialogProps {
   tableId: string;
   tableName: string;
   templates: SingleTableTemplateItem[];
-  children: React.ReactNode;
+  children?: React.ReactNode;
   tooltipContent?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 interface IFieldInsertionDiff {
@@ -360,9 +362,13 @@ export const TableTemplateUpdateDialog = ({
   templates,
   children,
   tooltipContent,
+  open: controlledOpen,
+  onOpenChange,
 }: ITableTemplateUpdateDialogProps) => {
   const baseId = useBaseId() as string;
-  const [open, setOpen] = useState(false);
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = controlledOpen ?? innerOpen;
+  const setOpen = onOpenChange ?? setInnerOpen;
   const [selectedTemplateId, setSelectedTemplateId] = useState(() =>
     getDefaultTemplateId(templates)
   );
@@ -494,19 +500,20 @@ export const TableTemplateUpdateDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      {tooltipContent ? (
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DialogTrigger asChild>{children}</DialogTrigger>
-            </TooltipTrigger>
-            <TooltipContent side="top">{tooltipContent}</TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-      ) : (
-        <DialogTrigger asChild>{children}</DialogTrigger>
-      )}
-
+      {children ? (
+        tooltipContent ? (
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DialogTrigger asChild>{children}</DialogTrigger>
+              </TooltipTrigger>
+              <TooltipContent side="top">{tooltipContent}</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        ) : (
+          <DialogTrigger asChild>{children}</DialogTrigger>
+        )
+      ) : null}
       <DialogContent
         className="flex max-w-none flex-col gap-0 overflow-hidden p-0 md:w-[min(96vw,1120px)]"
         style={{ width: 'min(96vw, 1120px)', height: 'min(88vh, 760px)', maxHeight: '88vh' }}

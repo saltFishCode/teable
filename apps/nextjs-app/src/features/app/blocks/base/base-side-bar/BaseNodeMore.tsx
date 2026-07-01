@@ -456,6 +456,7 @@ export const TableOperation = (props: IBaseNodeMoreProps) => {
   const [duplicateSetting, setDuplicateSetting] = useState(false);
   const [importType, setImportType] = useState(SUPPORTEDTYPE.CSV);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
+  const [templateUpdateDialogOpen, setTemplateUpdateDialogOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const table = useMemo(() => tables.find((t) => t.id === resourceId), [tables, resourceId]);
   const { trigger } = useDownload({ downloadUrl: `/api/export/${resourceId}`, key: 'table' });
@@ -629,6 +630,16 @@ export const TableOperation = (props: IBaseNodeMoreProps) => {
       {menuPermission.shareTable && (
         <NodeShareDialog open={shareDialogOpen} onOpenChange={setShareDialogOpen} nodeId={nodeId} />
       )}
+
+      {menuPermission.updateTable && !isTemplateTable && singleTableTemplates.length > 0 && (
+        <TableTemplateUpdateDialog
+          tableId={resourceId}
+          tableName={table?.name ?? ''}
+          templates={singleTableTemplates}
+          open={templateUpdateDialogOpen}
+          onOpenChange={setTemplateUpdateDialogOpen}
+        />
+      )}
     </>
   );
 
@@ -644,19 +655,11 @@ export const TableOperation = (props: IBaseNodeMoreProps) => {
           />
         )}
         {menuPermission.updateTable && !isTemplateTable && singleTableTemplates.length > 0 && (
-          <TableTemplateUpdateDialog
-            tableId={resourceId}
-            tableName={table.name}
-            templates={singleTableTemplates}
-          >
-            <Button
-              variant="ghost"
-              className="h-auto w-full justify-start gap-3 rounded-none border-b p-3"
-            >
-              <RefreshCw className="size-4" />
-              <span>模板更新</span>
-            </Button>
-          </TableTemplateUpdateDialog>
+          <ListMenuItem
+            icon={<RefreshCw className="size-4" />}
+            label="模板更新"
+            onClick={() => setTemplateUpdateDialogOpen(true)}
+          />
         )}
         {menuPermission.exportTable && (
           <ListMenuItem
@@ -780,16 +783,10 @@ export const TableOperation = (props: IBaseNodeMoreProps) => {
             </DropdownMenuItem>
           )}
           {menuPermission.updateTable && !isTemplateTable && singleTableTemplates.length > 0 && (
-            <TableTemplateUpdateDialog
-              tableId={resourceId}
-              tableName={table.name}
-              templates={singleTableTemplates}
-            >
-              <DropdownMenuItem>
-                <RefreshCw className="mr-2 size-4" />
-                模板更新
-              </DropdownMenuItem>
-            </TableTemplateUpdateDialog>
+            <DropdownMenuItem onSelect={() => setTemplateUpdateDialogOpen(true)}>
+              <RefreshCw className="mr-2 size-4" />
+              模板更新
+            </DropdownMenuItem>
           )}
           {(menuPermission.updateTable ||
             menuPermission.duplicateTable ||
