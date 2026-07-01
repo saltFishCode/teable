@@ -1194,7 +1194,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
                                   isContextMenuTarget ? 'w-auto' : 'w-0'
                                 )}
                               >
-                                {/* {resourceType === BaseNodeResourceType.Table && (
+                                {resourceType === BaseNodeResourceType.Table && (
                                   <TableTemplateUpdateDialog
                                     tableId={resourceId}
                                     tableName={name}
@@ -1212,7 +1212,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
                                       <RefreshCw className="size-full" />
                                     </Button>
                                   </TableTemplateUpdateDialog>
-                                )} */}
+                                )}
                                 {canCreateResource && (
                                   <BaseNodeAddResourceButton
                                     createNode={curdHooks.createNode}
