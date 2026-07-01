@@ -59,6 +59,9 @@ export const envValidationSchema = Joi.object({
   }),
 
   PASSWORD_LOGIN_DISABLED: Joi.string().equal('true').optional(),
+
+  BACKEND_OIDC_END_SESSION_URL: Joi.string().uri().allow('').optional(),
+  BACKEND_OIDC_POST_LOGOUT_REDIRECT_URL: Joi.string().uri().allow('').optional(),
 })
   .or('PRISMA_META_DATABASE_URL', 'PRISMA_DATABASE_URL', 'DATABASE_URL')
   .messages({

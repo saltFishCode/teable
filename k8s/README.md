@@ -83,6 +83,8 @@ set ESC_BACKEND_OIDC_ISSUER (string escape --style=script -- 'https://auth.link-
 set ESC_BACKEND_OIDC_AUTHORIZATION_URL (string escape --style=script -- 'https://auth.link-to.cn/oidc/auth')
 set ESC_BACKEND_OIDC_TOKEN_URL (string escape --style=script -- 'https://auth.link-to.cn/oidc/token')
 set ESC_BACKEND_OIDC_USER_INFO_URL (string escape --style=script -- 'https://auth.link-to.cn/oidc/me')
+set ESC_BACKEND_OIDC_END_SESSION_URL (string escape --style=script -- 'https://auth.link-to.cn/oidc/session/end')
+set ESC_BACKEND_OIDC_POST_LOGOUT_REDIRECT_URL (string escape --style=script -- "https://$TEABLE_HOST/auth/login")
 set ESC_BACKEND_OIDC_OTHER (string escape --style=script -- '{"scope":["openid","profile","email"]}')
 
 begin
@@ -111,6 +113,8 @@ begin
     printf 'BACKEND_OIDC_AUTHORIZATION_URL=%s\n' "$ESC_BACKEND_OIDC_AUTHORIZATION_URL"
     printf 'BACKEND_OIDC_TOKEN_URL=%s\n' "$ESC_BACKEND_OIDC_TOKEN_URL"
     printf 'BACKEND_OIDC_USER_INFO_URL=%s\n' "$ESC_BACKEND_OIDC_USER_INFO_URL"
+    printf 'BACKEND_OIDC_END_SESSION_URL=%s\n' "$ESC_BACKEND_OIDC_END_SESSION_URL"
+    printf 'BACKEND_OIDC_POST_LOGOUT_REDIRECT_URL=%s\n' "$ESC_BACKEND_OIDC_POST_LOGOUT_REDIRECT_URL"
     printf 'BACKEND_OIDC_OTHER=%s\n' "$ESC_BACKEND_OIDC_OTHER"
 end > /tmp/teable/.env
 ```
