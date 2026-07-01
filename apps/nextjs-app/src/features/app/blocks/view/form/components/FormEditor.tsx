@@ -232,7 +232,7 @@ export const FormEditor = () => {
           autoScroll
         >
           {!workOrderMode && <FormSidebar sidebarAdditionalFieldId={sidebarAdditionalFieldId} />}
-          <FormEditorMain fields={renderFields} />
+          <FormEditorMain fields={renderFields} allFields={allFields} />
           <FieldSetting />
           {!workOrderMode && (
             <DragOverlay adjustScale={false} dropAnimation={dropAnimation}>

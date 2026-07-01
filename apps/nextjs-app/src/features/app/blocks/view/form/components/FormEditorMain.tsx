@@ -1,12 +1,12 @@
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { generateAttachmentId } from '@teable/core';
+import { FieldType, generateAttachmentId } from '@teable/core';
 import { Pencil, Plus, Undo2 } from '@teable/icons';
 import type { INotifyVo } from '@teable/openapi';
 import { UploadType } from '@teable/openapi';
 import type { IFile } from '@teable/sdk/components';
 import { AttachmentManager } from '@teable/sdk/components';
-import { useIsHydrated, useView } from '@teable/sdk/hooks';
+import { useIsHydrated, useTableId, useTables, useView } from '@teable/sdk/hooks';
 import type { FormView, IFieldInstance } from '@teable/sdk/model';
 import {
   Button,
@@ -17,8 +17,16 @@ import {
   Textarea,
   cn,
 } from '@teable/ui-lib/shadcn';
+import { AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'next-i18next';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useBaseNodeContext } from '@/features/app/blocks/base/base-node/hooks/useBaseNodeContext';
+import {
+  buildProductionTemplateFields,
+  getSingleTableTemplateItems,
+  type SingleTableTemplateItem,
+} from '@/features/app/blocks/base/base-side-bar/singleTableTemplate';
+import { TableTemplateUpdateDialog } from '@/features/app/blocks/base/base-side-bar/TableTemplateUpdateDialog';
 import { FieldOperator } from '@/features/app/components/field-setting';
 import { usePreviewUrl } from '@/features/app/hooks/usePreviewUrl';
 import { tableConfig } from '@/features/i18n/table.config';
@@ -30,12 +38,149 @@ import { FormFieldEditor } from './FormFieldEditor';
 import { SortableItem } from './SortableItem';
 
 const attachmentManager = new AttachmentManager(2);
+const requiredProductionProcessNames = buildProductionTemplateFields()
+  .filter((field) => field.name.endsWith('产物') && field.type === FieldType.Attachment)
+  .map((field) => field.name.replace(/产物$/, ''));
+const requiredProductionPersonFieldNames = buildProductionTemplateFields()
+  .filter((field) => field.name.endsWith('人员'))
+  .map((field) => field.name);
 
-export const FormEditorMain = (props: { fields: IFieldInstance[] }) => {
-  const { fields } = props;
+const getFieldOptions = (field: IFieldInstance): Record<string, unknown> =>
+  field.options && typeof field.options === 'object'
+    ? (field.options as Record<string, unknown>)
+    : {};
+
+const getRequiredProductionFieldWarnings = (fieldMap: Map<string, IFieldInstance>) => {
+  const warnings: string[] = [];
+  if (!fieldMap.has('项目名') && !fieldMap.has('项目')) {
+    warnings.push('缺少「项目名」字段');
+  }
+  if (!fieldMap.has('镜头号')) {
+    warnings.push('缺少「镜头号」字段');
+  }
+  return warnings;
+};
+
+const getProductionProcessWarnings = (fieldMap: Map<string, IFieldInstance>) => {
+  const missingProductFields = requiredProductionProcessNames
+    .map((processName) => `${processName}产物`)
+    .filter((fieldName) => {
+      const field = fieldMap.get(fieldName);
+      return field?.type !== FieldType.Attachment;
+    });
+  const missingPersonFields = requiredProductionProcessNames
+    .map((processName) => `${processName}人员`)
+    .filter((fieldName) => !fieldMap.get(fieldName));
+  const warnings: string[] = [];
+
+  if (missingProductFields.length) {
+    warnings.push(`缺少工序产物字段：${missingProductFields.slice(0, 3).join('、')}`);
+  }
+  if (missingPersonFields.length) {
+    warnings.push(`缺少工序人员字段：${missingPersonFields.slice(0, 3).join('、')}`);
+  }
+  return warnings;
+};
+
+const isInvalidProductionPersonField = (field: IFieldInstance) => {
+  const options = getFieldOptions(field);
+  return (
+    field.type !== FieldType.User || options.isMultiple === true || options.shouldNotify !== true
+  );
+};
+
+const getProductionPersonFieldWarnings = (fieldMap: Map<string, IFieldInstance>) => {
+  const invalidPersonFields = requiredProductionPersonFieldNames.filter((fieldName) => {
+    const field = fieldMap.get(fieldName);
+    return field != null && isInvalidProductionPersonField(field);
+  });
+
+  return invalidPersonFields.length
+    ? [`人员字段需为单人用户且开启通知：${invalidPersonFields.slice(0, 3).join('、')}`]
+    : [];
+};
+
+const getProductionTemplateWarnings = (fields: IFieldInstance[]) => {
+  const fieldMap = new Map(fields.map((field) => [field.name, field]));
+  return [
+    ...getRequiredProductionFieldWarnings(fieldMap),
+    ...getProductionProcessWarnings(fieldMap),
+    ...getProductionPersonFieldWarnings(fieldMap),
+  ];
+};
+
+const ProductionTemplateUpdateNotice = (props: {
+  tableId: string;
+  tableName: string;
+  templates: SingleTableTemplateItem[];
+  warnings: string[];
+}) => {
+  const { tableId, tableName, templates, warnings } = props;
+  const shouldUpdate = warnings.length > 0;
+  const hasTemplate = templates.length > 0;
+
+  return (
+    <div
+      className={cn(
+        'mb-4 rounded-md border p-4',
+        shouldUpdate
+          ? 'border-amber-200 bg-amber-50 text-amber-950'
+          : 'border-emerald-200 bg-emerald-50 text-emerald-950'
+      )}
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-sm font-medium">
+            {shouldUpdate ? (
+              <AlertTriangle className="size-4 shrink-0" />
+            ) : (
+              <CheckCircle2 className="size-4 shrink-0" />
+            )}
+            {shouldUpdate ? '表格需要根据制片模板更新' : '表格已满足作品提交字段要求'}
+          </div>
+          <div className="mt-2 text-xs opacity-80">
+            检查项目、镜头号、工序产物、工序人员，以及人员字段是否为单人用户并开启通知。
+          </div>
+          {shouldUpdate && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {warnings.slice(0, 4).map((warning) => (
+                <span key={warning} className="rounded-full bg-background/70 px-2 py-1 text-xs">
+                  {warning}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {hasTemplate ? (
+          <TableTemplateUpdateDialog tableId={tableId} tableName={tableName} templates={templates}>
+            <Button size="sm" variant="outline" className="shrink-0 bg-background">
+              <RefreshCw className="size-4" />
+              模板更新
+            </Button>
+          </TableTemplateUpdateDialog>
+        ) : (
+          <Button size="sm" variant="outline" className="shrink-0 bg-background" disabled>
+            <RefreshCw className="size-4" />
+            未找到模板
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const FormEditorMain = (props: {
+  fields: IFieldInstance[];
+  allFields: IFieldInstance[];
+}) => {
+  const { fields, allFields } = props;
   const view = useView() as FormView | undefined;
+  const tableId = useTableId() as string;
+  const tables = useTables();
   const isHydrated = useIsHydrated();
   const { openSetting } = useFieldSettingStore();
+  const { treeItems } = useBaseNodeContext();
 
   const coverInput = useRef<HTMLInputElement>(null);
   const logoInput = useRef<HTMLInputElement>(null);
@@ -53,6 +198,15 @@ export const FormEditorMain = (props: { fields: IFieldInstance[] }) => {
   const { setNodeRef } = useDroppable({ id: FORM_EDITOR_DROPPABLE_ID });
   const { t } = useTranslation(tableConfig.i18nNamespaces);
   const previewUrl = usePreviewUrl();
+  const singleTableTemplates = useMemo(() => getSingleTableTemplateItems(treeItems), [treeItems]);
+  const tableName = useMemo(
+    () => tables.find((table) => table.id === tableId)?.name ?? '',
+    [tableId, tables]
+  );
+  const productionTemplateWarnings = useMemo(
+    () => getProductionTemplateWarnings(allFields),
+    [allFields]
+  );
   const sharePreviewUrl = useMemo(() => {
     return view?.shareId ? getEmbedUrl(getShareUrl({ shareId: view.shareId })) : undefined;
   }, [view?.shareId]);
@@ -158,6 +312,13 @@ export const FormEditorMain = (props: { fields: IFieldInstance[] }) => {
             </div>
 
             <div className="w-full px-8 py-6">
+              <ProductionTemplateUpdateNotice
+                tableId={tableId}
+                tableName={tableName || name || '当前表'}
+                templates={singleTableTemplates}
+                warnings={productionTemplateWarnings}
+              />
+
               <div className="rounded-md border bg-background px-4">
                 <ShareViewContent forceRequireLoginSubmit />
               </div>
