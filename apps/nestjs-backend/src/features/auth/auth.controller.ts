@@ -44,7 +44,7 @@ export class AuthController {
     }
     redirectUrl.searchParams.set(
       'post_logout_redirect_uri',
-      postLogoutRedirectURL || `${process.env.PUBLIC_ORIGIN || ''}/auth/login`
+      postLogoutRedirectURL || `${process.env.PUBLIC_ORIGIN || ''}/`
     );
     return redirectUrl.toString();
   }
