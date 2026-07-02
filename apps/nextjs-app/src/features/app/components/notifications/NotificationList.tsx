@@ -7,6 +7,7 @@ import { ReactQueryKeys } from '@teable/sdk/config/react-query-keys';
 import { Button } from '@teable/ui-lib';
 import { useTranslation } from 'next-i18next';
 import React, { useMemo } from 'react';
+import { isWorkOrderAssignmentNotification } from './notification-utils';
 import { NotificationActionBar } from './NotificationActionBar';
 import { NotificationItem } from './NotificationItem';
 
@@ -19,6 +20,7 @@ interface NotificationListProps {
   isFetchingNextPage?: boolean;
   onShowMoreClick?: () => void;
   emptyMessage?: string;
+  onAssignmentClick?: (notificationId: string) => void;
 }
 
 export const NotificationList: React.FC<NotificationListProps> = (props) => {
@@ -30,6 +32,7 @@ export const NotificationList: React.FC<NotificationListProps> = (props) => {
     isFetchingNextPage,
     onShowMoreClick,
     emptyMessage,
+    onAssignmentClick,
   } = props;
   const { t } = useTranslation('common');
   const queryClient = useQueryClient();
@@ -74,6 +77,18 @@ export const NotificationList: React.FC<NotificationListProps> = (props) => {
           <section>
             {notifications.map((notification) => {
               const { id, isRead } = notification;
+              const isAssignment = isWorkOrderAssignmentNotification(notification);
+              if (isAssignment) {
+                return (
+                  <NotificationItem
+                    key={id}
+                    data={notification}
+                    notifyStatus={notifyStatus}
+                    onItemClick={() => onAssignmentClick?.(notification.id)}
+                  />
+                );
+              }
+
               return (
                 <NotificationActionBar
                   key={id}

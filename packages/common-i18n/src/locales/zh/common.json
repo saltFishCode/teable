@@ -1155,6 +1155,11 @@
         "title": "<strong>{{fromUserName}}</strong> 添加您到 <strong>{{tableName}}</strong> 的 <strong>{{fieldName}}</strong> 字段中的记录",
         "buttonText": "查看记录"
       },
+      "workOrderAssignment": {
+        "subject": "{{fromUserName}} 将您分配为 {{tableName}} 的 {{fieldName}}",
+        "title": "<strong>{{fromUserName}}</strong> 将您分配为 <strong>{{tableName}}</strong> 的 <strong>{{fieldName}}</strong>",
+        "buttonText": "查看提交"
+      },
       "collaboratorMultiRowTag": {
         "subject": "{{fromUserName}} 添加您到 {{tableName}} 的 {{refLength}} 条记录",
         "title": "<strong>{{fromUserName}}</strong> 添加您到 <strong>{{tableName}}</strong> 的 <strong>{{refLength}}</strong> 条记录",

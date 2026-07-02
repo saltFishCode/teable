@@ -187,9 +187,14 @@ export const buildProductionTemplateFields = (): IFieldRo[] => [
   createAttachmentField('动画产物'),
   createProductionStatusField('动画制作状态'),
   createSettlementStatusField('动画结算状态'),
+
+  createDateField('动检纳期'),
   createNumberField('动检张数'),
   createUserField('动检人员'),
+  createNumberField('动检个人计件'),
   createProductionStatusField('动检状态'),
+  createAttachmentField('动检产物'),
+  createProductionStatusField('动检制作状态'),
 
   createDateField('上色纳期'),
   createNumberField('上色张数'),
@@ -200,9 +205,14 @@ export const buildProductionTemplateFields = (): IFieldRo[] => [
   createAttachmentField('上色产物'),
   createProductionStatusField('上色制作状态'),
   createSettlementStatusField('上色结算状态'),
+
+  createDateField('色检纳期'),
   createNumberField('色检张数'),
   createUserField('色检人员'),
+  createNumberField('色检个人计件'),
+  createAttachmentField('色检产物'),
   createProductionStatusField('色检状态'),
+  createProductionStatusField('色检制作状态'),
 
   createTextField('提交制片'),
 ];

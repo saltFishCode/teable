@@ -1530,6 +1530,11 @@ export type I18nTranslations = {
                         "buttonText": string;
                     };
                 };
+                "workOrderAssignment": {
+                    "subject": string;
+                    "title": string;
+                    "buttonText": string;
+                };
             };
             "title": string;
         };

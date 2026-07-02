@@ -5,11 +5,13 @@ import { RecordModule } from '../record/record.module';
 import { TableOpenApiModule } from '../table/open-api/table-open-api.module';
 import { FormSubmissionController } from './form-submission.controller';
 import { FormSubmissionService } from './form-submission.service';
+import { WorkOrderAssignmentNotificationController } from './work-order-assignment-notification.controller';
+import { WorkOrderAssignmentNotificationService } from './work-order-assignment-notification.service';
 
 @Module({
   imports: [FieldOpenApiModule, RecordModule, RecordOpenApiModule, TableOpenApiModule],
-  controllers: [FormSubmissionController],
-  providers: [FormSubmissionService],
+  controllers: [FormSubmissionController, WorkOrderAssignmentNotificationController],
+  providers: [FormSubmissionService, WorkOrderAssignmentNotificationService],
   exports: [FormSubmissionService],
 })
 export class FormSubmissionModule {}

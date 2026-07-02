@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { ILocalization, INotificationBuffer, INotificationUrl } from '@teable/core';
 import {
+  type ILocalization,
+  type INotificationBuffer,
+  type INotificationUrl,
   assertNever,
   generateNotificationId,
   getUserNotificationChannel,
@@ -26,6 +28,7 @@ import { IMailConfig, MailConfig } from '../../configs/mail.config';
 import { ShareDbService } from '../../share-db/share-db.service';
 import type { I18nPath, I18nTranslations } from '../../types/i18n.generated';
 import { getPublicFullStorageUrl } from '../attachments/plugins/utils';
+import { WORK_ORDER_STAGES } from '../form-submission/form-submission-schema';
 import { MailSenderService } from '../mail-sender/mail-sender.service';
 import { UserService } from '../user/user.service';
 
@@ -53,6 +56,21 @@ const notificationListSelect = {
 type INotificationListRecord = Prisma.NotificationGetPayload<{
   select: typeof notificationListSelect;
 }>;
+
+type IWorkOrderAssignmentTaskState = 'pending' | 'submitted' | 'expired';
+
+type IWorkOrderAssignmentContext = {
+  kind: 'workOrderAssignment';
+  tableId: string;
+  recordId: string;
+  process: string;
+  fieldName: string;
+  assignedAt: string;
+  taskState: IWorkOrderAssignmentTaskState;
+  taskStateTime?: string;
+};
+
+const workOrderAssignmentKind = 'workOrderAssignment';
 
 @Injectable()
 export class NotificationService {
@@ -89,14 +107,20 @@ export class NotificationService {
   /**
    * notification message i18n use common prefix, so we need to remove it to save db
    */
-  getMessageI18n(localization: string | ILocalization<I18nPath>) {
+  getMessageI18n(
+    localization: string | ILocalization<I18nPath>,
+    extraContext?: Record<string, unknown>
+  ) {
     return typeof localization === 'string'
       ? undefined
       : JSON.stringify({
           // remove common prefix
           // eg: common.email.templates -> email.templates
           i18nKey: localization.i18nKey.replace(/^common\./, ''),
-          context: localization.context,
+          context: {
+            ...localization.context,
+            ...extraContext,
+          },
         });
   }
 
@@ -118,7 +142,8 @@ export class NotificationService {
       this.userService.getUserById(toUserId),
     ]);
 
-    if (!fromUser || !toUser || fromUserId === toUserId) {
+    if (!fromUser || !toUser) {
+      // fromUserId === toUserId
       return;
     }
 
@@ -142,10 +167,18 @@ export class NotificationService {
 
     const notifyPath = this.generateNotifyPath(type as NotificationTypeEnum, urlMeta);
 
+    const assignmentContext = this.buildWorkOrderAssignmentContext({
+      tableId: refRecord.tableId,
+      fieldName: refRecord.fieldName,
+      recordIds: refRecord.recordIds,
+    });
+
     let message: string | ILocalization<I18nPath> = '';
     if (refRecord.recordIds.length <= 1) {
       message = {
-        i18nKey: 'common.email.templates.collaboratorCellTag.subject',
+        i18nKey: assignmentContext
+          ? 'common.email.templates.workOrderAssignment.subject'
+          : 'common.email.templates.collaboratorCellTag.subject',
         context: {
           fromUserName: fromUser.name,
           fieldName: refRecord.fieldName,
@@ -168,7 +201,7 @@ export class NotificationService {
       toUserId,
       type,
       message: this.getMessage(message, 'en'),
-      messageI18n: this.getMessageI18n(message),
+      messageI18n: this.getMessageI18n(message, assignmentContext),
       severity: NotificationSeverityEnum.Info,
       urlPath: notifyPath,
       createdBy: fromUserId,
@@ -198,6 +231,7 @@ export class NotificationService {
       notifyId,
       fromUserName: fromUser.name,
       refRecord,
+      isWorkOrderAssignment: Boolean(assignmentContext),
     });
     if (toUser.notifyMeta && toUser.notifyMeta.email) {
       this.mailSenderService.sendMail(
@@ -702,6 +736,32 @@ export class NotificationService {
 
   private async createNotify(data: Prisma.NotificationCreateInput) {
     return this.prismaService.notification.create({ data });
+  }
+
+  private buildWorkOrderAssignmentContext(params: {
+    tableId: string;
+    fieldName: string;
+    recordIds: string[];
+  }): Record<string, unknown> | undefined {
+    if (params.recordIds.length !== 1) {
+      return undefined;
+    }
+
+    const stage = WORK_ORDER_STAGES.find((item) => item.personFieldName === params.fieldName);
+    if (!stage) {
+      return undefined;
+    }
+
+    return {
+      kind: workOrderAssignmentKind,
+      tableId: params.tableId,
+      recordId: params.recordIds[0],
+      process: stage.stageName,
+      fieldName: params.fieldName,
+      assignedAt: new Date().toISOString(),
+      taskState: 'pending',
+      taskStateTime: new Date().toISOString(),
+    } satisfies IWorkOrderAssignmentContext;
   }
 
   private async sendNotifyBySocket(toUserId: string, data: INotificationBuffer) {

@@ -36,25 +36,164 @@ export interface IWorkOrderStage {
   dueFieldName: string;
   // {工序}产物（人员上传的附件；属「初始化模板列」新建的列）
   artifactFieldName: string;
+  // {工序}制作状态（assignment 提交后写入「已提交」）
+  productionStatusFieldName: string;
+  // 该阶段在作品提交通知中展示的字段顺序，完全按模板硬编码，不做前缀推断。
+  sectionFieldNames: string[];
 }
 
-// 6 道工序，与 stats 的 MONTHLY_OUTPUT_STAGE_DEFINITIONS 完全一致；纳期/产物为本功能新增。
-export const WORK_ORDER_STAGE_NAMES = [
-  '一原',
-  '一原作监',
-  '二原',
-  '二原作监',
-  '动画',
-  '上色',
-] as const;
-
-export const WORK_ORDER_STAGES: IWorkOrderStage[] = WORK_ORDER_STAGE_NAMES.map((stageName) => ({
-  stageName,
-  personFieldName: `${stageName}人员`,
-  pieceworkFieldName: `${stageName}个人计件`,
-  dueFieldName: `${stageName}纳期`,
-  artifactFieldName: `${stageName}产物`,
-}));
+// 工序以模板中每个独立「{前缀}人员」字段为准。
+export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
+  {
+    stageName: '一原',
+    personFieldName: '一原人员',
+    pieceworkFieldName: '一原个人计件',
+    dueFieldName: '一原纳期',
+    artifactFieldName: '一原产物',
+    productionStatusFieldName: '一原制作状态',
+    sectionFieldNames: [
+      '一原纳期',
+      '一原卡数',
+      '一原等级',
+      '一原人员',
+      '一原个人计件',
+      '一原产物',
+      '一原检查人员',
+      '一原制作状态',
+      '一原结算状态',
+      '一原备注',
+    ],
+  },
+  {
+    stageName: '一原作监',
+    personFieldName: '一原作监人员',
+    pieceworkFieldName: '一原作监个人计件',
+    dueFieldName: '一原作监纳期',
+    artifactFieldName: '一原作监产物',
+    productionStatusFieldName: '一原作监制作状态',
+    sectionFieldNames: [
+      '一原作监纳期',
+      '一原作监卡数',
+      '一原作监等级',
+      '一原作监人员',
+      '一原作监个人计件',
+      '一原作监产物',
+      '一原作监制作状态',
+      '一原作监结算状态',
+      '一原作监备注',
+    ],
+  },
+  {
+    stageName: '二原',
+    personFieldName: '二原人员',
+    pieceworkFieldName: '二原个人计件',
+    dueFieldName: '二原纳期',
+    artifactFieldName: '二原产物',
+    productionStatusFieldName: '二原制作状态',
+    sectionFieldNames: [
+      '二原纳期',
+      '二原卡数',
+      '二原等级',
+      '二原人员',
+      '二原个人计件',
+      '二原产物',
+      '二原制作状态',
+      '二原结算状态',
+      '二原备注',
+    ],
+  },
+  {
+    stageName: '二原作监',
+    personFieldName: '二原作监人员',
+    pieceworkFieldName: '二原作监个人计件',
+    dueFieldName: '二原作监纳期',
+    artifactFieldName: '二原作监产物',
+    productionStatusFieldName: '二原作监制作状态',
+    sectionFieldNames: [
+      '二原作监纳期',
+      '二原作监卡数',
+      '二原作监等级',
+      '二原作监人员',
+      '二原作监个人计件',
+      '二原作监产物',
+      '二原作监制作状态',
+      '二原作监结算状态',
+      '二原作监备注',
+    ],
+  },
+  {
+    stageName: '动画',
+    personFieldName: '动画人员',
+    pieceworkFieldName: '动画个人计件',
+    dueFieldName: '动画纳期',
+    artifactFieldName: '动画产物',
+    productionStatusFieldName: '动画制作状态',
+    sectionFieldNames: [
+      '动画纳期',
+      '动画张数',
+      '动画等级',
+      '动画人员',
+      '动画备注',
+      '动画个人计件',
+      '动画产物',
+      '动画制作状态',
+      '动画结算状态',
+    ],
+  },
+  {
+    stageName: '动检',
+    personFieldName: '动检人员',
+    pieceworkFieldName: '动检个人计件',
+    dueFieldName: '动检纳期',
+    artifactFieldName: '动检产物',
+    productionStatusFieldName: '动检制作状态',
+    sectionFieldNames: [
+      '动检纳期',
+      '动检张数',
+      '动检人员',
+      '动检个人计件',
+      '动检产物',
+      '动检制作状态',
+      '动检状态',
+    ],
+  },
+  {
+    stageName: '上色',
+    personFieldName: '上色人员',
+    pieceworkFieldName: '上色个人计件',
+    dueFieldName: '上色纳期',
+    artifactFieldName: '上色产物',
+    productionStatusFieldName: '上色制作状态',
+    sectionFieldNames: [
+      '上色纳期',
+      '上色张数',
+      '上色等级',
+      '上色人员',
+      '上色备注',
+      '上色个人计件',
+      '上色产物',
+      '上色制作状态',
+      '上色结算状态',
+    ],
+  },
+  {
+    stageName: '色检',
+    personFieldName: '色检人员',
+    pieceworkFieldName: '色检个人计件',
+    dueFieldName: '色检纳期',
+    artifactFieldName: '色检产物',
+    productionStatusFieldName: '色检制作状态',
+    sectionFieldNames: [
+      '色检纳期',
+      '色检张数',
+      '色检人员',
+      '色检个人计件',
+      '色检产物',
+      '色检制作状态',
+      '色检状态',
+    ],
+  },
+];
 
 // 「初始化模板列」要补建的列：每工序「纳期」(日期, 含时分) +「产物」(附件)。幂等：已存在则跳过。
 export const buildWorkOrderTemplateColumns = (): IFieldRo[] =>

@@ -291,6 +291,7 @@ export class MailSenderService {
   async collaboratorCellTagEmailOptions(info: {
     notifyId: string;
     fromUserName: string;
+    isWorkOrderAssignment?: boolean;
     refRecord: {
       baseId: string;
       tableId: string;
@@ -303,6 +304,7 @@ export class MailSenderService {
     const {
       notifyId,
       fromUserName,
+      isWorkOrderAssignment,
       refRecord: { baseId, tableId, fieldName, tableName, recordIds, recordTitles },
     } = info;
     let subject, partialBody;
@@ -311,9 +313,14 @@ export class MailSenderService {
     const viewRecordUrlPrefix = `${this.mailConfig.origin}/base/${baseId}/table/${tableId}`;
     const { brandName, brandLogo } = await this.settingOpenApiService.getServerBrand();
     if (refLength <= 1) {
-      subject = this.i18n.t('common.email.templates.collaboratorCellTag.subject', {
-        args: { fromUserName, fieldName, tableName },
-      });
+      subject = this.i18n.t(
+        isWorkOrderAssignment
+          ? 'common.email.templates.workOrderAssignment.subject'
+          : 'common.email.templates.collaboratorCellTag.subject',
+        {
+          args: { fromUserName, fieldName, tableName },
+        }
+      );
       partialBody = 'collaborator-cell-tag';
     } else {
       subject = this.i18n.t('common.email.templates.collaboratorMultiRowTag.subject', {
@@ -343,10 +350,19 @@ export class MailSenderService {
         partialBody,
         brandName,
         brandLogo,
-        title: this.i18n.t('common.email.templates.collaboratorCellTag.title', {
-          args: { fromUserName, fieldName, tableName },
-        }),
-        buttonText: this.i18n.t('common.email.templates.collaboratorCellTag.buttonText'),
+        title: this.i18n.t(
+          isWorkOrderAssignment
+            ? 'common.email.templates.workOrderAssignment.title'
+            : 'common.email.templates.collaboratorCellTag.title',
+          {
+            args: { fromUserName, fieldName, tableName },
+          }
+        ),
+        buttonText: this.i18n.t(
+          isWorkOrderAssignment
+            ? 'common.email.templates.workOrderAssignment.buttonText'
+            : 'common.email.templates.collaboratorCellTag.buttonText'
+        ),
       },
     };
   }

@@ -17,7 +17,7 @@ interface ActionBarProps {
   notifyStatus: NotificationStatesEnum;
   onStatusCheck?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   children: React.ReactNode;
-  commonHandler: () => Promise<void>;
+  commonHandler?: () => Promise<void>;
 }
 
 export const NotificationActionBar: React.FC<ActionBarProps> = (props) => {
@@ -29,7 +29,7 @@ export const NotificationActionBar: React.FC<ActionBarProps> = (props) => {
       <HoverCardTrigger
         asChild
         onClick={async () => {
-          await commonHandler();
+          await commonHandler?.();
         }}
       >
         {children}

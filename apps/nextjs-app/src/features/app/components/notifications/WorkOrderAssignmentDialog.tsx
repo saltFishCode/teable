@@ -1,0 +1,423 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { IAttachmentCellValue, IAttachmentItem, IUserCellValue } from '@teable/core';
+import { FieldType } from '@teable/core';
+import { ChevronLeft, ChevronRight } from '@teable/icons';
+import {
+  getNotificationWorkOrderAssignment,
+  submitNotificationWorkOrderAssignment,
+  type INotificationWorkOrderAssignmentVo,
+  type IWorkOrderAssignmentSection,
+} from '@teable/openapi';
+import { AttachmentManager } from '@teable/sdk/components';
+import { UploadAttachment } from '@teable/sdk/components/editor/attachment/upload-attachment/UploadAttachment';
+import { ReactQueryKeys } from '@teable/sdk/config/react-query-keys';
+import { useLanDayjs } from '@teable/sdk/hooks';
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@teable/ui-lib';
+import { Input } from '@teable/ui-lib/shadcn';
+import { toast } from '@teable/ui-lib/shadcn/ui/sonner';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  getWorkOrderAssignmentTaskStateLabel,
+  getWorkOrderAssignmentTaskStateVariant,
+} from './notification-utils';
+
+interface IWorkOrderAssignmentDialogProps {
+  notificationId?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+const isAttachmentItem = (value: unknown): value is IAttachmentItem =>
+  Boolean(
+    value &&
+      typeof value === 'object' &&
+      'token' in value &&
+      'name' in value &&
+      typeof (value as IAttachmentItem).token === 'string'
+  );
+
+const isUserCellValue = (value: unknown): value is IUserCellValue =>
+  Boolean(
+    value &&
+      typeof value === 'object' &&
+      'id' in value &&
+      'title' in value &&
+      typeof (value as IUserCellValue).title === 'string'
+  );
+
+const getAttachmentHref = (attachment: IAttachmentItem) =>
+  attachment.presignedUrl ||
+  attachment.lgThumbnailUrl ||
+  attachment.smThumbnailUrl ||
+  attachment.path;
+
+const renderAttachmentValue = (value: unknown) => {
+  const attachments = Array.isArray(value) ? value.filter(isAttachmentItem) : [];
+  if (!attachments.length) {
+    return <span className="text-muted-foreground">-</span>;
+  }
+
+  return (
+    <div className="space-y-2">
+      {attachments.map((attachment) => (
+        <a
+          key={attachment.token}
+          href={getAttachmentHref(attachment)}
+          target="_blank"
+          rel="noreferrer"
+          className="block rounded-md border px-3 py-2 text-sm hover:bg-muted/50"
+        >
+          <div className="truncate font-medium">{attachment.name}</div>
+          <div className="text-xs text-muted-foreground">{attachment.mimetype || '附件'}</div>
+        </a>
+      ))}
+    </div>
+  );
+};
+
+const renderUserValue = (value: unknown) => {
+  const users = (Array.isArray(value) ? value : [value]).filter(isUserCellValue);
+  if (!users.length) {
+    return <span className="text-muted-foreground">-</span>;
+  }
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {users.map((user) => (
+        <Badge key={user.id} variant="outline">
+          {user.title}
+        </Badge>
+      ))}
+    </div>
+  );
+};
+
+const renderFieldValue = (
+  type: FieldType,
+  value: unknown,
+  dayjs: ReturnType<typeof useLanDayjs>
+) => {
+  if (value == null || value === '') {
+    return <span className="text-muted-foreground">-</span>;
+  }
+
+  if (type === FieldType.Attachment && Array.isArray(value)) {
+    return renderAttachmentValue(value);
+  }
+
+  if (type === FieldType.User) {
+    return renderUserValue(value);
+  }
+
+  if (type === FieldType.Date && typeof value === 'string') {
+    const text = dayjs(value);
+    return text.isValid() ? text.format('YYYY-MM-DD HH:mm') : value;
+  }
+
+  if (Array.isArray(value) || typeof value === 'object') {
+    return JSON.stringify(value);
+  }
+
+  return String(value);
+};
+
+const getCurrentPiecework = (detail?: INotificationWorkOrderAssignmentVo) => {
+  const field = detail?.currentStage.fields.find((item) => item.name.endsWith('个人计件'));
+  return field?.value == null ? '' : String(field.value);
+};
+
+const StageFieldItem = ({ label, value }: { label: string; value: React.ReactNode }) => (
+  <div className="rounded-lg border bg-background px-3 py-2.5">
+    <div className="mb-1 text-xs text-muted-foreground">{label}</div>
+    <div className="text-sm">{value}</div>
+  </div>
+);
+
+const StageFieldsCard = ({
+  section,
+  dayjs,
+}: {
+  section: IWorkOrderAssignmentSection;
+  dayjs: ReturnType<typeof useLanDayjs>;
+}) => (
+  <div className="grid gap-3 md:grid-cols-2">
+    {section.fields.map((field) => (
+      <StageFieldItem
+        key={field.name}
+        label={field.name}
+        value={renderFieldValue(field.type, field.value, dayjs)}
+      />
+    ))}
+  </div>
+);
+
+const getStageArtifactField = (section?: IWorkOrderAssignmentSection) =>
+  section?.fields.find((field) => field.name.endsWith('产物'));
+
+const getStagePieceworkField = (section?: IWorkOrderAssignmentSection) =>
+  section?.fields.find((field) => field.name.endsWith('个人计件'));
+
+const WorkOrderAssignmentBody = ({
+  detail,
+  dayjs,
+  piecework,
+  attachments,
+  attachmentManager,
+  selectedSection,
+  onPieceworkChange,
+  onAttachmentsChange,
+}: {
+  detail: INotificationWorkOrderAssignmentVo;
+  dayjs: ReturnType<typeof useLanDayjs>;
+  piecework: string;
+  attachments: IAttachmentCellValue;
+  attachmentManager: AttachmentManager;
+  selectedSection?: IWorkOrderAssignmentSection;
+  onPieceworkChange: (value: string) => void;
+  onAttachmentsChange: (value: IAttachmentCellValue) => void;
+}) => {
+  const isCurrentStage = selectedSection?.process === detail.currentStage.process;
+  const artifactField = getStageArtifactField(selectedSection);
+  const pieceworkField = getStagePieceworkField(selectedSection);
+  const artifactValue = isCurrentStage ? detail.existingArtifacts : artifactField?.value;
+  const otherFields =
+    selectedSection?.fields.filter((field) => {
+      if (artifactField && field.name === artifactField.name) {
+        return false;
+      }
+
+      if (isCurrentStage && pieceworkField && field.name === pieceworkField.name) {
+        return false;
+      }
+
+      return true;
+    }) ?? [];
+
+  return (
+    <div className="space-y-4">
+      <div className="space-y-2">
+        <div className="text-xs text-muted-foreground">
+          {isCurrentStage ? '已有产物' : '产物'}
+        </div>
+        {renderFieldValue(FieldType.Attachment, artifactValue, dayjs)}
+      </div>
+
+      {isCurrentStage ? (
+        <>
+          <div className="space-y-2">
+            <div className="text-xs text-muted-foreground">追加产物</div>
+            <UploadAttachment
+              mode="local"
+              className="max-h-48"
+              attachments={attachments}
+              onChange={(value) => onAttachmentsChange(value ?? [])}
+              attachmentManager={attachmentManager}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs text-muted-foreground">个人计件</div>
+            <Input
+              type="number"
+              min={0}
+              value={piecework}
+              onChange={(event) => onPieceworkChange(event.target.value)}
+              disabled={detail.taskState === 'expired'}
+            />
+          </div>
+
+          <div className="text-xs text-muted-foreground">
+            提交后会更新时间与制作状态，已提交后也可以继续追加附件。
+          </div>
+        </>
+      ) : null}
+
+      {otherFields.length ? (
+        <div>
+          <StageFieldsCard
+            section={{ ...(selectedSection as IWorkOrderAssignmentSection), fields: otherFields }}
+            dayjs={dayjs}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+export const WorkOrderAssignmentDialog = ({
+  notificationId,
+  open,
+  onOpenChange,
+}: IWorkOrderAssignmentDialogProps) => {
+  const dayjs = useLanDayjs();
+  const queryClient = useQueryClient();
+  const attachmentManager = useMemo(() => new AttachmentManager(2), []);
+  const [piecework, setPiecework] = useState('');
+  const [attachments, setAttachments] = useState<IAttachmentCellValue>([]);
+  const [selectedStage, setSelectedStage] = useState<string>();
+
+  const detailQuery = useQuery({
+    queryKey: ['notification-work-order-assignment', notificationId],
+    queryFn: () => getNotificationWorkOrderAssignment(notificationId!).then((res) => res.data),
+    enabled: open && Boolean(notificationId),
+  });
+
+  useEffect(() => {
+    if (!open) {
+      setPiecework('');
+      setAttachments([]);
+      setSelectedStage(undefined);
+      return;
+    }
+
+    setPiecework(getCurrentPiecework(detailQuery.data));
+    setAttachments([]);
+    setSelectedStage(detailQuery.data?.currentStage.process);
+  }, [detailQuery.data, open]);
+
+  const submitMutation = useMutation({
+    mutationFn: () =>
+      submitNotificationWorkOrderAssignment({
+        notificationId: notificationId!,
+        submitNotificationWorkOrderAssignmentRo: {
+          piecework: piecework === '' ? undefined : Number(piecework),
+          attachments,
+        },
+      }).then((res) => res.data),
+    onSuccess: async (data) => {
+      queryClient.setQueryData(['notification-work-order-assignment', notificationId], data);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ReactQueryKeys.notifyList() }),
+        queryClient.invalidateQueries({ queryKey: ReactQueryKeys.notifyUnreadCount() }),
+      ]);
+      setPiecework(getCurrentPiecework(data));
+      setAttachments([]);
+      setSelectedStage(data.currentStage.process);
+      toast.success('提交成功');
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : '提交失败');
+    },
+  });
+
+  const detail = detailQuery.data;
+  const stageSections = useMemo(() => {
+    if (!detail) {
+      return [];
+    }
+    return [...detail.previousStages, detail.currentStage];
+  }, [detail]);
+  const selectedIndex = Math.max(
+    0,
+    stageSections.findIndex((section) => section.process === selectedStage)
+  );
+  const selectedSection = stageSections[selectedIndex] ?? detail?.currentStage;
+  const previousSection = selectedIndex > 0 ? stageSections[selectedIndex - 1] : undefined;
+  const nextSection =
+    selectedIndex >= 0 && selectedIndex < stageSections.length - 1
+      ? stageSections[selectedIndex + 1]
+      : undefined;
+  const canSubmit =
+    Boolean(detail) &&
+    detail.taskState !== 'expired' &&
+    piecework.trim().length > 0 &&
+    !submitMutation.isPending;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[90vh] w-[min(96vw,960px)] max-w-[960px] flex-col overflow-hidden p-0">
+        <DialogHeader className="border-b px-6 py-4">
+          <div className="flex items-start justify-between gap-4 pr-6">
+            <div className="space-y-1">
+              <div className="flex items-center gap-1.5">
+                {previousSection ? (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                    onClick={() => setSelectedStage(previousSection.process)}
+                  >
+                    <ChevronLeft className="size-4" />
+                  </Button>
+                ) : null}
+                <DialogTitle>
+                  {selectedSection
+                    ? `${selectedSection.process}${selectedSection.process === detail?.currentStage.process ? '作品提交' : '产物查看'}`
+                    : '作品提交'}
+                </DialogTitle>
+                {nextSection ? (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                    onClick={() => setSelectedStage(nextSection.process)}
+                  >
+                    <ChevronRight className="size-4" />
+                  </Button>
+                ) : null}
+              </div>
+              {detail && (
+                <div className="text-sm text-muted-foreground">分配字段：{detail.fieldName}</div>
+              )}
+            </div>
+            {detail && (
+              <Badge variant={getWorkOrderAssignmentTaskStateVariant(detail.taskState)}>
+                {getWorkOrderAssignmentTaskStateLabel(detail.taskState)}
+              </Badge>
+            )}
+          </div>
+          {detail && (
+            <div className="grid grid-cols-2 gap-x-6 gap-y-2 pt-3 text-sm text-muted-foreground md:grid-cols-3">
+              <div>分配时间：{dayjs(detail.assignedAt).format('YYYY-MM-DD HH:mm')}</div>
+              <div>分配人员：{detail.assigner?.name || '-'}</div>
+              <div>提交人：{detail.assignee.name || '-'}</div>
+              <div>表名：{detail.tableName || '-'}</div>
+              <div>项目：{detail.project || '-'}</div>
+              <div>镜头号：{detail.shotNo || '-'}</div>
+            </div>
+          )}
+        </DialogHeader>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+          {detailQuery.isLoading ? (
+            <div className="text-sm text-muted-foreground">加载中…</div>
+          ) : !detail ? (
+            <div className="text-sm text-muted-foreground">未获取到任务信息</div>
+          ) : (
+            <WorkOrderAssignmentBody
+              detail={detail}
+              dayjs={dayjs}
+              piecework={piecework}
+              attachments={attachments}
+              attachmentManager={attachmentManager}
+              selectedSection={selectedSection}
+              onPieceworkChange={setPiecework}
+              onAttachmentsChange={setAttachments}
+            />
+          )}
+        </div>
+
+        <DialogFooter className="border-t px-6 py-4">
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+            关闭
+          </Button>
+          <Button disabled={!canSubmit} onClick={() => submitMutation.mutate()}>
+            {submitMutation.isPending
+              ? '提交中…'
+              : detail?.taskState === 'submitted'
+                ? '再次提交'
+                : '提交'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+};

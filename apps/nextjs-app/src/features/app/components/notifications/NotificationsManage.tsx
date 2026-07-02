@@ -24,6 +24,7 @@ import { useLocalStorage } from 'react-use';
 import { LinkNotification } from './notification-component';
 import { NotificationIcon } from './NotificationIcon';
 import { NotificationList } from './NotificationList';
+import { WorkOrderAssignmentDialog } from './WorkOrderAssignmentDialog';
 
 const SHOWN_NOTIFICATIONS_LIMIT = 100;
 const TOAST_AUTO_CLOSE_DURATION = 1000 * 3;
@@ -169,6 +170,8 @@ export const NotificationsManage: React.FC = () => {
   const [newUnreadCount, setNewUnreadCount] = useState<number | undefined>(undefined);
 
   const [notifyStatus, setNotifyStatus] = useState(NotificationStatesEnum.Unread);
+  const [assignmentNotificationId, setAssignmentNotificationId] = useState<string>();
+  const [assignmentDialogOpen, setAssignmentDialogOpen] = useState(false);
   const [storedSeverity, setStoredSeverity, removeStoredSeverity] =
     useLocalStorage<NotificationSeverityEnum>(NOTIFICATION_SEVERITY_FILTER_KEY, undefined, {
       raw: true,
@@ -249,6 +252,12 @@ export const NotificationsManage: React.FC = () => {
 
   const notifySummary = notifyPage?.pages[0]?.summary;
 
+  const openAssignmentDialog = (notificationId: string) => {
+    setAssignmentNotificationId(notificationId);
+    setAssignmentDialogOpen(true);
+    setOpen(false);
+  };
+
   const getSeverityLabel = (severity: NotificationSeverityEnum) =>
     t(`notification.severity.${severity}`);
 
@@ -284,116 +293,129 @@ export const NotificationsManage: React.FC = () => {
   };
 
   return (
-    <Popover onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size={'xs'}
-          className="relative "
-          onClick={() => {
-            setNotifyStatus(NotificationStatesEnum.Unread);
-            refresh();
-          }}
-        >
-          <Bell className="size-5 shrink-0" />
-          {unreadCount > 0 ? (
-            <span className="absolute right-2.5 top-1 inline-flex -translate-y-1/2 translate-x-1/2 items-center justify-center rounded-full bg-red-400 p-1 text-[8px] leading-none text-white">
-              {unreadCount}
-            </span>
-          ) : (
-            ''
-          )}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent side="left" align="end" className="min-w-[500px] p-0">
-        <div className="w-full">
-          <div className="flex items-center justify-between border-b border-border-high p-4">
-            <div className="text-base font-semibold">{t('notification.title')}</div>
-            {renderNewButton()}
-            <div>
-              <Button
-                variant="ghost"
-                size="xs"
-                className={cn('ml-2', {
-                  'bg-accent': notifyStatus === NotificationStatesEnum.Unread,
-                })}
-                onClick={() => setNotifyStatus(NotificationStatesEnum.Unread)}
-              >
-                {t('notification.unread')}
-              </Button>
-              <Button
-                variant="ghost"
-                size="xs"
-                className={cn('ml-2', {
-                  'bg-accent': notifyStatus === NotificationStatesEnum.Read,
-                })}
-                onClick={() => setNotifyStatus(NotificationStatesEnum.Read)}
-              >
-                {t('notification.read')}
-              </Button>
-            </div>
-          </div>
-          <div className="flex gap-1.5 px-4 py-2.5">
-            {NOTIFICATION_SEVERITIES.map((severity) => {
-              const isSelected = selectedSeverity === severity;
-
-              return (
+    <>
+      <Popover open={isOpen} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            variant="ghost"
+            size={'xs'}
+            className="relative "
+            onClick={() => {
+              setNotifyStatus(NotificationStatesEnum.Unread);
+              refresh();
+            }}
+          >
+            <Bell className="size-5 shrink-0" />
+            {unreadCount > 0 ? (
+              <span className="absolute right-2.5 top-1 inline-flex -translate-y-1/2 translate-x-1/2 items-center justify-center rounded-full bg-red-400 p-1 text-[8px] leading-none text-white">
+                {unreadCount}
+              </span>
+            ) : (
+              ''
+            )}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent side="left" align="end" className="min-w-[500px] p-0">
+          <div className="w-full">
+            <div className="flex items-center justify-between border-b border-border-high p-4">
+              <div className="text-base font-semibold">{t('notification.title')}</div>
+              {renderNewButton()}
+              <div>
                 <Button
-                  key={severity}
                   variant="ghost"
                   size="xs"
-                  className={cn(
-                    'h-7 gap-1.5 rounded px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground',
-                    isSelected && 'bg-muted/80 text-foreground hover:bg-muted/80'
-                  )}
-                  onClick={() => handleSeverityClick(severity)}
+                  className={cn('ml-2', {
+                    'bg-accent': notifyStatus === NotificationStatesEnum.Unread,
+                  })}
+                  onClick={() => setNotifyStatus(NotificationStatesEnum.Unread)}
                 >
-                  {getSeverityLabel(severity)}
-                  <span
-                    className={cn(
-                      'min-w-6 rounded-full px-2 py-0.5 text-center text-xs font-medium leading-none text-muted-foreground',
-                      isSelected ? 'bg-background/80' : 'bg-muted/70'
-                    )}
-                  >
-                    {notifySummary?.[severity] ?? 0}
-                  </span>
+                  {t('notification.unread')}
                 </Button>
-              );
-            })}
-          </div>
-          <NotificationList
-            className="relative max-h-[78vh] overflow-auto"
-            notifyStatus={notifyStatus}
-            data={notifyPage?.pages}
-            hasNextPage={hasNextPage}
-            isFetchingNextPage={isFetchingNextPage}
-            onShowMoreClick={() => fetchNextPage()}
-            emptyMessage={
-              selectedSeverity
-                ? t('notification.noSeverity', { severity: getSeverityLabel(selectedSeverity) })
-                : undefined
-            }
-          />
-          {notifyStatus === NotificationStatesEnum.Unread ? (
-            <div className="my-1.5 flex justify-end">
-              <Button
-                variant="ghost"
-                size="xs"
-                className="mr-2"
-                disabled={unreadCount < 1}
-                onClick={() => {
-                  markAllAsReadMutator();
-                }}
-              >
-                <Read />
-                {t('notification.markAllAsRead')}
-              </Button>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className={cn('ml-2', {
+                    'bg-accent': notifyStatus === NotificationStatesEnum.Read,
+                  })}
+                  onClick={() => setNotifyStatus(NotificationStatesEnum.Read)}
+                >
+                  {t('notification.read')}
+                </Button>
+              </div>
             </div>
-          ) : (
-            ''
-          )}
-        </div>
-      </PopoverContent>
-    </Popover>
+            <div className="flex gap-1.5 px-4 py-2.5">
+              {NOTIFICATION_SEVERITIES.map((severity) => {
+                const isSelected = selectedSeverity === severity;
+
+                return (
+                  <Button
+                    key={severity}
+                    variant="ghost"
+                    size="xs"
+                    className={cn(
+                      'h-7 gap-1.5 rounded px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground',
+                      isSelected && 'bg-muted/80 text-foreground hover:bg-muted/80'
+                    )}
+                    onClick={() => handleSeverityClick(severity)}
+                  >
+                    {getSeverityLabel(severity)}
+                    <span
+                      className={cn(
+                        'min-w-6 rounded-full px-2 py-0.5 text-center text-xs font-medium leading-none text-muted-foreground',
+                        isSelected ? 'bg-background/80' : 'bg-muted/70'
+                      )}
+                    >
+                      {notifySummary?.[severity] ?? 0}
+                    </span>
+                  </Button>
+                );
+              })}
+            </div>
+            <NotificationList
+              className="relative max-h-[78vh] overflow-auto"
+              notifyStatus={notifyStatus}
+              data={notifyPage?.pages}
+              hasNextPage={hasNextPage}
+              isFetchingNextPage={isFetchingNextPage}
+              onShowMoreClick={() => fetchNextPage()}
+              onAssignmentClick={openAssignmentDialog}
+              emptyMessage={
+                selectedSeverity
+                  ? t('notification.noSeverity', { severity: getSeverityLabel(selectedSeverity) })
+                  : undefined
+              }
+            />
+            {notifyStatus === NotificationStatesEnum.Unread ? (
+              <div className="my-1.5 flex justify-end">
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="mr-2"
+                  disabled={unreadCount < 1}
+                  onClick={() => {
+                    markAllAsReadMutator();
+                  }}
+                >
+                  <Read />
+                  {t('notification.markAllAsRead')}
+                </Button>
+              </div>
+            ) : (
+              ''
+            )}
+          </div>
+        </PopoverContent>
+      </Popover>
+      <WorkOrderAssignmentDialog
+        notificationId={assignmentNotificationId}
+        open={assignmentDialogOpen}
+        onOpenChange={(open) => {
+          setAssignmentDialogOpen(open);
+          if (!open) {
+            setAssignmentNotificationId(undefined);
+          }
+        }}
+      />
+    </>
   );
 };

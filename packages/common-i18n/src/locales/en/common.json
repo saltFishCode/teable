@@ -1158,6 +1158,11 @@
         "title": "<strong>{{fromUserName}}</strong> added you to the <strong>{{fieldName}}</strong> field of a record in <strong>{{tableName}}</strong>",
         "buttonText": "View record"
       },
+      "workOrderAssignment": {
+        "subject": "{{fromUserName}} assigned you as {{fieldName}} in {{tableName}}",
+        "title": "<strong>{{fromUserName}}</strong> assigned you as <strong>{{fieldName}}</strong> in <strong>{{tableName}}</strong>",
+        "buttonText": "Open submission"
+      },
       "collaboratorMultiRowTag": {
         "subject": "{{fromUserName}} added you to {{refLength}} records in {{tableName}}",
         "title": "<strong>{{fromUserName}}</strong> added you to <strong>{{refLength}}</strong> records in <strong>{{tableName}}</strong>",

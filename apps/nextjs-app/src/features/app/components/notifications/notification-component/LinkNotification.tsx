@@ -5,6 +5,7 @@ import { getLocalizationMessage } from '@teable/sdk/context';
 import type { ILocaleFunction } from '@teable/sdk/context/app/i18n';
 import Link from 'next/link';
 import { useTranslation } from 'next-i18next';
+import { isWorkOrderAssignmentNotification } from '../notification-utils';
 
 interface LinkNotificationProps {
   data: INotificationVo['notifications'][number];
@@ -54,7 +55,11 @@ export const LinkNotification = (props: LinkNotificationProps) => {
     }
   };
 
-  if (disableLink || notifyType === NotificationTypeEnum.ExportBase) {
+  if (
+    disableLink ||
+    notifyType === NotificationTypeEnum.ExportBase ||
+    isWorkOrderAssignmentNotification(data)
+  ) {
     return (
       <>
         {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
