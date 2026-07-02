@@ -20,6 +20,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  FilePreviewItem,
+  FilePreviewProvider,
+  isImage,
 } from '@teable/ui-lib';
 import { Input } from '@teable/ui-lib/shadcn';
 import { toast } from '@teable/ui-lib/shadcn/ui/sonner';
@@ -53,32 +56,61 @@ const isUserCellValue = (value: unknown): value is IUserCellValue =>
       typeof (value as IUserCellValue).title === 'string'
   );
 
-const getAttachmentHref = (attachment: IAttachmentItem) =>
-  attachment.presignedUrl ||
-  attachment.lgThumbnailUrl ||
-  attachment.smThumbnailUrl ||
-  attachment.path;
+const formatFileSize = (bytes?: number) => {
+  if (bytes == null || bytes === 0) return '';
+  const units = ['B', 'k', 'M', 'G', 'T'];
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  const value = bytes / Math.pow(1024, i);
+  const formatted = value < 10 ? value.toFixed(1) : Math.round(value).toString();
+  return `${formatted}${units[i]}`;
+};
 
-const renderAttachmentValue = (value: unknown) => {
+const AttachmentPreviewList = ({ value }: { value: unknown }) => {
   const attachments = Array.isArray(value) ? value.filter(isAttachmentItem) : [];
   if (!attachments.length) {
     return <span className="text-muted-foreground">-</span>;
   }
 
   return (
-    <div className="space-y-2">
-      {attachments.map((attachment) => (
-        <a
-          key={attachment.token}
-          href={getAttachmentHref(attachment)}
-          target="_blank"
-          rel="noreferrer"
-          className="block rounded-md border px-3 py-2 text-sm hover:bg-muted/50"
-        >
-          <div className="truncate font-medium">{attachment.name}</div>
-          <div className="text-xs text-muted-foreground">{attachment.mimetype || '附件'}</div>
-        </a>
-      ))}
+    <div className="flex flex-wrap gap-2">
+      {attachments.map((attachment) => {
+        const { id, name, mimetype, size, presignedUrl, lgThumbnailUrl, smThumbnailUrl } = attachment;
+        const thumbSrc = lgThumbnailUrl || smThumbnailUrl;
+        const hasImageThumb = thumbSrc || isImage(mimetype);
+        const src = presignedUrl || '';
+
+        return (
+          <FilePreviewItem
+            key={id || attachment.token}
+            className="group flex w-[140px] cursor-pointer flex-col overflow-hidden rounded-lg border border-border bg-background hover:border-primary/30 hover:shadow-sm"
+            src={src}
+            name={name}
+            mimetype={mimetype}
+            size={size}
+          >
+            <div className="relative flex h-[80px] items-center justify-center overflow-hidden bg-muted/30">
+              {hasImageThumb ? (
+                <img
+                  className="size-full object-cover"
+                  src={thumbSrc || src}
+                  alt={name}
+                />
+              ) : (
+                <span className="text-2xl text-muted-foreground/50">
+                  {mimetype.split('/').pop()?.toUpperCase().slice(0, 4) || 'FILE'}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-col gap-0.5 px-2 py-1.5">
+              <div className="truncate text-xs font-medium" title={name}>{name}</div>
+              <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                <span>{mimetype || '附件'}</span>
+                {size != null && <span>{formatFileSize(size)}</span>}
+              </div>
+            </div>
+          </FilePreviewItem>
+        );
+      })}
     </div>
   );
 };
@@ -110,7 +142,7 @@ const renderFieldValue = (
   }
 
   if (type === FieldType.Attachment && Array.isArray(value)) {
-    return renderAttachmentValue(value);
+    return <AttachmentPreviewList value={value} />;
   }
 
   if (type === FieldType.User) {
@@ -202,6 +234,7 @@ const WorkOrderAssignmentBody = ({
     }) ?? [];
 
   return (
+    <FilePreviewProvider>
     <div className="space-y-4">
       <div className="space-y-2">
         <div className="text-xs text-muted-foreground">
@@ -249,6 +282,7 @@ const WorkOrderAssignmentBody = ({
         </div>
       ) : null}
     </div>
+    </FilePreviewProvider>
   );
 };
 
