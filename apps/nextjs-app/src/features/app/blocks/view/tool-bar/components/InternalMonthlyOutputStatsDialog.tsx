@@ -1,9 +1,16 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Calendar as CalendarIcon, ChevronRight, Table2 } from '@teable/icons';
-import { axios, BaseNodeResourceType, getBaseList, getBaseNodeTree, getSpaceList, getTableList } from '@teable/openapi';
-import { AppContext } from '@teable/sdk/context';
-import { ReactQueryKeys } from '@teable/sdk/config';
+import {
+  axios,
+  BaseNodeResourceType,
+  getBaseList,
+  getBaseNodeTree,
+  getSpaceList,
+  getTableList,
+} from '@teable/openapi';
 import { useBase } from '@teable/sdk';
+import { ReactQueryKeys } from '@teable/sdk/config';
+import { AppContext } from '@teable/sdk/context';
 import {
   Button,
   cn,
@@ -37,9 +44,8 @@ import {
 import { toast } from '@teable/ui-lib/shadcn/ui/sonner';
 import { format } from 'date-fns';
 import { enUS, zhCN, ja, ru, fr } from 'date-fns/locale';
-import { useContext, useEffect, useMemo, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/router';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { SINGLE_TABLE_TEMPLATE_FOLDER_NAME } from '@/features/app/blocks/base/base-side-bar/singleTableTemplate';
 
 interface IInternalMonthlyOutputStatsDialogProps {
@@ -151,7 +157,8 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
             nodeTree?.data.nodes
               .filter(
                 (node) =>
-                  node.resourceType === BaseNodeResourceType.Table && node.parentId === templateFolderId
+                  node.resourceType === BaseNodeResourceType.Table &&
+                  node.parentId === templateFolderId
               )
               .map((node) => node.resourceId) ?? []
           );
@@ -321,7 +328,8 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
       return 0;
     }
     return sourceBases.reduce(
-      (count, baseItem) => count + baseItem.tables.filter((tableItem) => tableItem.isSingleTableTemplate).length,
+      (count, baseItem) =>
+        count + baseItem.tables.filter((tableItem) => tableItem.isSingleTableTemplate).length,
       0
     );
   }, [showSingleTableTemplates, sourceBases]);
@@ -329,6 +337,10 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
   const selectedTargetSpace = useMemo(
     () => availableSpaces.find((space) => space.id === targetSpaceId),
     [availableSpaces, targetSpaceId]
+  );
+  const selectedSourceSpace = useMemo(
+    () => availableSpaces.find((space) => space.id === sourceSpaceId),
+    [availableSpaces, sourceSpaceId]
   );
 
   const validTableCount = useMemo(
@@ -550,14 +562,22 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
                     </SelectContent>
                   </Select>
                   {targetSpaceId && !selectedTargetSpace?.name?.startsWith('制片') && (
-                    <div className="text-xs text-destructive">仅允许生成到名称以“制片”开头的空间</div>
+                    <div className="text-xs text-destructive">
+                      仅允许生成到名称以“制片”开头的空间
+                    </div>
                   )}
                 </div>
                 <div className="grid gap-2">
                   <Label>目标数据库</Label>
-                  <Select value={targetBaseId} onValueChange={setTargetBaseId} disabled={isLoadingTargetBases}>
+                  <Select
+                    value={targetBaseId}
+                    onValueChange={setTargetBaseId}
+                    disabled={isLoadingTargetBases}
+                  >
                     <SelectTrigger className="bg-background">
-                      <SelectValue placeholder={isLoadingTargetBases ? '加载中...' : '请选择目标数据库'} />
+                      <SelectValue
+                        placeholder={isLoadingTargetBases ? '加载中...' : '请选择目标数据库'}
+                      />
                     </SelectTrigger>
                     <SelectContent>
                       {targetBases.map((targetBase) => (
@@ -595,7 +615,11 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
                   >
                     <SelectTrigger className="bg-background">
                       <SelectValue
-                        placeholder={availableDateFieldOptions.length === 0 ? '无可用日期字段' : '请选择日期字段'}
+                        placeholder={
+                          availableDateFieldOptions.length === 0
+                            ? '无可用日期字段'
+                            : '请选择日期字段'
+                        }
                       />
                     </SelectTrigger>
                     <SelectContent>
@@ -622,37 +646,40 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
               <div className="flex items-center justify-between gap-3">
                 <div className="text-sm font-medium">来源数据库与表格</div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span>仅来源当前空间</span>
-                  { (
-                    <>
-                      <span>
-                        {showSingleTableTemplates
-                          ? ''
-                          : `已隐藏 ${hiddenSingleTableTemplateCount} 张模板`}
-                      </span>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        className="h-6 px-2 text-xs"
-                        onClick={() => setShowSingleTableTemplates((prev) => !prev)}
-                      >
-                        {showSingleTableTemplates ? '隐藏模板' : '显示模板'}
-                      </Button>
-                    </>
-                  )}
+                  <span>
+                    {showSingleTableTemplates
+                      ? ''
+                      : `已隐藏 ${hiddenSingleTableTemplateCount} 张模板`}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="h-6 px-2 text-xs"
+                    onClick={() => setShowSingleTableTemplates((prev) => !prev)}
+                  >
+                    {showSingleTableTemplates ? '隐藏模板' : '显示模板'}
+                  </Button>
                 </div>
               </div>
-
-              {/* 预留未来跨空间来源选择
-              <div className="mb-3 grid gap-2">
+              <div className="grid max-w-xs gap-2">
                 <Label>来源空间</Label>
-                <EditableSpaceSelect
-                  spaceId={base.spaceId}
-                  value={sourceSpaceId || null}
-                  onChange={(value) => setSourceSpaceId(value ?? '')}
-                />
+                <Select
+                  value={sourceSpaceId}
+                  onValueChange={setSourceSpaceId}
+                  disabled={availableSpaces.length === 0 || isLoadingSources}
+                >
+                  <SelectTrigger className="bg-background">
+                    <SelectValue placeholder="请选择来源空间" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableSpaces.map((space) => (
+                      <SelectItem key={space.id} value={space.id}>
+                        {space.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-              */}
 
               <ScrollArea className="min-h-0 flex-1 rounded-md border">
                 <div className="space-y-3 p-3">
@@ -664,7 +691,9 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
 
                   {!isLoadingSources && visibleSourceBases.length === 0 && (
                     <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-                      当前空间下没有可用数据库或表格。
+                      {selectedSourceSpace?.name
+                        ? `“${selectedSourceSpace.name}”下没有可用数据库或表格。`
+                        : '所选来源空间下没有可用数据库或表格。'}
                     </div>
                   )}
 
@@ -693,10 +722,14 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
                                 <Checkbox
                                   checked={baseChecked}
                                   disabled={validTables.length === 0}
-                                  onCheckedChange={(checked) => toggleBase(baseItem, checked === true)}
+                                  onCheckedChange={(checked) =>
+                                    toggleBase(baseItem, checked === true)
+                                  }
                                 />
                                 <div className="min-w-0">
-                                  <div className="truncate text-sm font-medium">{baseItem.baseName}</div>
+                                  <div className="truncate text-sm font-medium">
+                                    {baseItem.baseName}
+                                  </div>
                                   <div className="text-xs text-muted-foreground">
                                     共 {baseItem.tables.length} 张表，可选 {validTables.length} 张
                                   </div>
@@ -728,23 +761,33 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
                                       checked={selectedTableKeys.includes(tableKey)}
                                       disabled={!tableItem.isValid}
                                       onCheckedChange={(checked) =>
-                                        toggleTable(baseItem.baseId, tableItem.tableId, checked === true)
+                                        toggleTable(
+                                          baseItem.baseId,
+                                          tableItem.tableId,
+                                          checked === true
+                                        )
                                       }
                                     />
                                     <div className="min-w-0 flex-1 space-y-1">
                                       <div className="flex flex-wrap items-center gap-2">
-                                        <span className="truncate text-sm font-medium">{tableItem.tableName}</span>
+                                        <span className="truncate text-sm font-medium">
+                                          {tableItem.tableName}
+                                        </span>
                                         {tableItem.isSingleTableTemplate ? (
                                           <Badge className="border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-50">
                                             单表模板
                                           </Badge>
                                         ) : (
-                                          <Badge variant={tableItem.isValid ? 'default' : 'secondary'}>
+                                          <Badge
+                                            variant={tableItem.isValid ? 'default' : 'secondary'}
+                                          >
                                             {tableItem.isValid ? '符合模板' : '不符合模板'}
                                           </Badge>
                                         )}
                                         {tableItem.isValid && (
-                                          <Badge variant="outline">工序 {tableItem.matchedStageCount}</Badge>
+                                          <Badge variant="outline">
+                                            工序 {tableItem.matchedStageCount}
+                                          </Badge>
                                         )}
                                         {tableItem.availableDateFields.length > 0 && (
                                           <Badge variant="outline">
@@ -752,11 +795,12 @@ export const InternalMonthlyOutputStatsDialog: React.FC<IInternalMonthlyOutputSt
                                           </Badge>
                                         )}
                                       </div>
-                                      {!tableItem.isValid && tableItem.missingRequiredFields.length > 0 && (
-                                        <div className="text-xs leading-5 text-muted-foreground">
-                                          缺少：{tableItem.missingRequiredFields.join('、')}
-                                        </div>
-                                      )}
+                                      {!tableItem.isValid &&
+                                        tableItem.missingRequiredFields.length > 0 && (
+                                          <div className="text-xs leading-5 text-muted-foreground">
+                                            缺少：{tableItem.missingRequiredFields.join('、')}
+                                          </div>
+                                        )}
                                     </div>
                                   </label>
                                 );
