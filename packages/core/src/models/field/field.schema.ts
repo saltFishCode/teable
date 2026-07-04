@@ -320,6 +320,16 @@ const baseFieldRoSchema = fieldVoSchema
 export const convertFieldRoSchema = baseFieldRoSchema
   .extend({
     options: baseFieldRoSchema.shape.options.nullable().optional(),
+    cellValueType: z.enum(CellValueType).optional().meta({
+      description: 'The cell value type of the field.',
+    }),
+    isMultipleCellValue: z.boolean().optional().meta({
+      description: 'Whether this field has multiple cell value.',
+    }),
+    autoCreatePlaceholderUsers: z.boolean().optional().meta({
+      description:
+        'Only for text-to-user conversion. When enabled, unresolved strings will be normalized to placeholder invitation emails like `name@未注册`, then created and added as collaborators before conversion.',
+    }),
   })
   .superRefine(refineOptions);
 export const createFieldRoSchema = baseFieldRoSchema

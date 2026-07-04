@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import type { IFieldVo } from '@teable/core';
 import {
+  FieldType,
   createFieldRoSchema,
   getFieldsQuerySchema,
   IFieldRo,
@@ -163,6 +164,11 @@ export class FieldOpenApiController {
     @Body(new ZodValidationPipe(convertFieldRoSchema)) updateFieldRo: IConvertFieldRo,
     @Headers('x-window-id') windowId: string
   ) {
+    const shouldForceLegacyConvert =
+      updateFieldRo.autoCreatePlaceholderUsers === true && updateFieldRo.type === FieldType.User;
+    if (shouldForceLegacyConvert) {
+      return await this.fieldOpenApiService.convertField(tableId, fieldId, updateFieldRo, windowId);
+    }
     if (this.cls.get('useV2')) {
       return await this.fieldOpenApiV2Service.convertField(tableId, fieldId, updateFieldRo, {
         emitOperation: Boolean(windowId),

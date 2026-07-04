@@ -31,6 +31,11 @@ import { SettingService } from '../setting/setting.service';
 
 @Injectable()
 export class UserService {
+  private getDefaultUserName(email: string) {
+    return email.split('@')[0];
+    // return email.endsWith('@未注册') ? email : email.split('@')[0];
+  }
+
   constructor(
     private readonly prismaService: PrismaService,
     private readonly cls: ClsService<IClsStore>,
@@ -182,7 +187,7 @@ export class UserService {
     const newUser = await this.prismaService.txClient().user.create({
       data: {
         ...user,
-        name: user.name ?? user.email.split('@')[0],
+        name: user.name ?? this.getDefaultUserName(user.email),
         isAdmin: hasAdminUser ? null : true,
         lang: I18nContext.current()?.lang,
       },

@@ -12,6 +12,7 @@ import {
   getUserCollaborators,
   getFields,
   getRecords,
+  isInvitationEmail,
 } from '@teable/openapi';
 import { ReactQueryKeys } from '@teable/sdk/config';
 import { useBaseId } from '@teable/sdk/hooks';
@@ -95,6 +96,7 @@ interface IPreviewRow {
   beforeValue: string;
   afterValue: string;
   willBeEmpty: boolean;
+  placeholderEmailsToCreate: string[];
 }
 
 interface IFieldConversionSummary {
@@ -104,6 +106,7 @@ interface IFieldConversionSummary {
 }
 
 type AnalysisTab = 'changes' | 'preview';
+type IPreviewUser = { id: string; name: string; email: string };
 
 const FIELD_TYPE_LABELS: Partial<Record<FieldType, string>> = {
   [FieldType.Attachment]: '附件',
@@ -127,6 +130,12 @@ const PREVIEWABLE_TARGET_TYPES = new Set<FieldType>([
   FieldType.SingleSelect,
   FieldType.User,
 ]);
+const TEXT_TO_USER_SOURCE_TYPES = new Set<FieldType>([
+  FieldType.SingleLineText,
+  FieldType.LongText,
+]);
+const PLACEHOLDER_USER_ID_PREFIX = 'placeholder-user:';
+const PLACEHOLDER_EMAIL_DOMAIN = '未注册';
 
 const PREVIEW_RECORD_PAGE_SIZE = 1000;
 
@@ -134,6 +143,69 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+
+const isMatchedUser = (value: string, userSets: IPreviewUser[] = []) =>
+  userSets.some(
+    (user) =>
+      value === user.id || value === user.name || value.toLowerCase() === user.email.toLowerCase()
+  );
+
+const toPlaceholderInvitationEmail = (value: string) => {
+  const trimmedValue = value.trim();
+  if (!trimmedValue) {
+    return null;
+  }
+
+  const normalizedValue = trimmedValue.toLowerCase();
+  if (isInvitationEmail(normalizedValue)) {
+    return normalizedValue;
+  }
+
+  const placeholderEmail = `${trimmedValue}@${PLACEHOLDER_EMAIL_DOMAIN}`.toLowerCase();
+  return isInvitationEmail(placeholderEmail) ? placeholderEmail : null;
+};
+
+const buildPlaceholderPreviewUsers = (value: string, userSets: IPreviewUser[] = []) =>
+  Array.from(
+    new Set(
+      value
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .filter((item) => !isMatchedUser(item, userSets))
+        .map((item) => toPlaceholderInvitationEmail(item))
+        .filter((item): item is string => Boolean(item))
+    )
+  ).map((email) => ({
+    id: `${PLACEHOLDER_USER_ID_PREFIX}${email}`,
+    name: email.split('@')[0],
+    email,
+  }));
+
+const normalizePlaceholderUserPreviewValue = (value: string, userSets: IPreviewUser[] = []) =>
+  value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((item) =>
+      isMatchedUser(item, userSets) ? item : toPlaceholderInvitationEmail(item) ?? item
+    )
+    .join(', ');
+
+const getConvertedPlaceholderEmails = (value: unknown): string[] => {
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => getConvertedPlaceholderEmails(item));
+  }
+
+  const user = asRecord(value);
+  const id = typeof user?.id === 'string' ? user.id : '';
+  const email = typeof user?.email === 'string' ? user.email : '';
+  if (!id.startsWith(PLACEHOLDER_USER_ID_PREFIX) || !email) {
+    return [];
+  }
+
+  return [email];
+};
 
 const getFieldTypeLabel = (type: FieldType) => FIELD_TYPE_LABELS[type] ?? type;
 
@@ -236,6 +308,12 @@ const describeField = (field: IFieldVo) => {
   return configSummary ? `${typeLabel}（${configSummary}）` : typeLabel;
 };
 
+const describeFieldValueShape = (field: IFieldVo) => {
+  const valueType = field.cellValueType;
+  const valueCount = field.isMultipleCellValue === true ? '多值' : '单值';
+  return [valueType, valueCount].filter(Boolean).join(' / ');
+};
+
 const formatBackupTimestamp = (date: Date) => {
   const pad = (value: number) => String(value).padStart(2, '0');
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
@@ -259,18 +337,35 @@ const buildCreateFieldRo = (field: IFieldVo): IFieldRo => ({
   notNull: field.notNull,
 });
 
-const buildConvertFieldRo = (field: IFieldVo, name: string): IConvertFieldRo => ({
-  name,
-  type: field.type,
-  description: field.description,
-  isLookup: field.isLookup,
-  isConditionalLookup: field.isConditionalLookup,
-  lookupOptions: field.lookupOptions,
-  options: field.options ?? null,
-  aiConfig: field.aiConfig,
-  unique: field.unique,
-  notNull: field.notNull,
-});
+const buildConvertFieldRo = (
+  field: IFieldVo,
+  name: string,
+  options?: {
+    sourceFieldType?: FieldType;
+    autoCreatePlaceholderUsers?: boolean;
+  }
+): IConvertFieldRo => {
+  const autoCreatePlaceholderUsers =
+    options?.autoCreatePlaceholderUsers === true &&
+    field.type === FieldType.User &&
+    TEXT_TO_USER_SOURCE_TYPES.has(options.sourceFieldType as FieldType);
+
+  return {
+    name,
+    type: field.type,
+    description: field.description,
+    isLookup: field.isLookup,
+    isConditionalLookup: field.isConditionalLookup,
+    lookupOptions: field.lookupOptions,
+    options: field.options ?? null,
+    cellValueType: field.cellValueType,
+    isMultipleCellValue: field.isMultipleCellValue,
+    aiConfig: field.aiConfig,
+    unique: field.unique,
+    notNull: field.notNull,
+    ...(autoCreatePlaceholderUsers ? { autoCreatePlaceholderUsers: true } : {}),
+  };
+};
 
 const buildMissingFieldDiffs = (
   currentFields: IFieldVo[] | undefined,
@@ -336,8 +431,11 @@ const buildFieldMismatchDiffs = (
     const templateOptions = JSON.stringify(getComparableOptions(templateField));
     const typeChanged = currentField.type !== templateField.type;
     const optionsChanged = currentOptions !== templateOptions;
+    const valueShapeChanged =
+      currentField.cellValueType !== templateField.cellValueType ||
+      Boolean(currentField.isMultipleCellValue) !== Boolean(templateField.isMultipleCellValue);
 
-    if (!typeChanged && !optionsChanged) {
+    if (!typeChanged && !optionsChanged && !valueShapeChanged) {
       return result;
     }
 
@@ -349,6 +447,11 @@ const buildFieldMismatchDiffs = (
     }
     if (optionsChanged) {
       diffLines.push(`设置：${describeField(currentField)} -> ${describeField(templateField)}`);
+    }
+    if (valueShapeChanged) {
+      diffLines.push(
+        `列属性：${describeFieldValueShape(currentField)} -> ${describeFieldValueShape(templateField)}`
+      );
     }
 
     result.push({
@@ -395,7 +498,8 @@ const buildPreviewRowsForField = (
   records: IRecord[] | undefined,
   mismatchField: IFieldMismatchDiff | undefined,
   primaryField: IFieldVo | undefined,
-  userSets: { id: string; name: string; email: string }[] | undefined
+  userSets: IPreviewUser[] | undefined,
+  autoCreatePlaceholderUsers: boolean
 ): IPreviewRow[] => {
   if (!records?.length || !mismatchField) {
     return [];
@@ -416,11 +520,25 @@ const buildPreviewRowsForField = (
       return [];
     }
 
+    const previewUserSets =
+      mismatchField.templateField.type === FieldType.User && autoCreatePlaceholderUsers
+        ? [...(userSets ?? []), ...buildPlaceholderPreviewUsers(beforeValue, userSets)]
+        : userSets;
+    const previewSourceValue =
+      mismatchField.templateField.type === FieldType.User && autoCreatePlaceholderUsers
+        ? normalizePlaceholderUserPreviewValue(beforeValue, userSets)
+        : beforeValue;
     const converted = targetField.convertStringToCellValue(
-      beforeValue,
-      mismatchField.templateField.type === FieldType.User ? { userSets } : undefined
+      previewSourceValue,
+      mismatchField.templateField.type === FieldType.User
+        ? { userSets: previewUserSets }
+        : undefined
     );
     const afterValue = converted == null ? '' : targetField.cellValue2String(converted);
+    const placeholderEmailsToCreate =
+      mismatchField.templateField.type === FieldType.User && autoCreatePlaceholderUsers
+        ? getConvertedPlaceholderEmails(converted)
+        : [];
 
     return {
       fieldName: mismatchField.name,
@@ -434,6 +552,7 @@ const buildPreviewRowsForField = (
       beforeValue,
       afterValue,
       willBeEmpty: Boolean(beforeValue) && !afterValue,
+      placeholderEmailsToCreate,
     };
   });
 };
@@ -442,10 +561,11 @@ const buildPreviewRows = (
   records: IRecord[] | undefined,
   mismatchFields: IFieldMismatchDiff[],
   primaryField: IFieldVo | undefined,
-  userSets: { id: string; name: string; email: string }[] | undefined
+  userSets: IPreviewUser[] | undefined,
+  autoCreatePlaceholderUsers: boolean
 ) =>
   mismatchFields.flatMap((field) =>
-    buildPreviewRowsForField(records, field, primaryField, userSets)
+    buildPreviewRowsForField(records, field, primaryField, userSets, autoCreatePlaceholderUsers)
   );
 
 const buildConversionSummaries = (previewRows: IPreviewRow[]) => {
@@ -518,6 +638,7 @@ export const TableTemplateUpdateDialog = ({
   );
   const [fillMissingFields, setFillMissingFields] = useState(true);
   const [updateFieldTypes, setUpdateFieldTypes] = useState(false);
+  const [autoCreatePlaceholderUsers, setAutoCreatePlaceholderUsers] = useState(false);
   const [backupBeforeUpdate, setBackupBeforeUpdate] = useState(true);
   const [selectedPreviewFieldName, setSelectedPreviewFieldName] = useState<string | null>(null);
   const [activeAnalysisTab, setActiveAnalysisTab] = useState<AnalysisTab>('changes');
@@ -603,6 +724,22 @@ export const TableTemplateUpdateDialog = ({
   const hasUserConversion = previewableTypeChangeFields.some(
     (field) => field.templateField.type === FieldType.User
   );
+  const textToUserMismatchFields = useMemo(
+    () =>
+      fieldMismatchDiffs.filter(
+        (field) =>
+          field.templateField.type === FieldType.User &&
+          TEXT_TO_USER_SOURCE_TYPES.has(field.currentField.type)
+      ),
+    [fieldMismatchDiffs]
+  );
+  const canAutoCreatePlaceholderUsers = textToUserMismatchFields.length > 0;
+
+  useEffect(() => {
+    if (!canAutoCreatePlaceholderUsers && autoCreatePlaceholderUsers) {
+      setAutoCreatePlaceholderUsers(false);
+    }
+  }, [autoCreatePlaceholderUsers, canAutoCreatePlaceholderUsers]);
 
   useEffect(() => {
     if (!fieldMismatchDiffs.length) {
@@ -644,9 +781,16 @@ export const TableTemplateUpdateDialog = ({
         previewRecordsQuery.data,
         previewableTypeChangeFields,
         primaryField,
-        collaboratorsQuery.data
+        collaboratorsQuery.data,
+        autoCreatePlaceholderUsers
       ),
-    [collaboratorsQuery.data, previewRecordsQuery.data, previewableTypeChangeFields, primaryField]
+    [
+      autoCreatePlaceholderUsers,
+      collaboratorsQuery.data,
+      previewRecordsQuery.data,
+      previewableTypeChangeFields,
+      primaryField,
+    ]
   );
   const conversionSummaries = useMemo(
     () => buildConversionSummaries(allPreviewRows),
@@ -661,6 +805,17 @@ export const TableTemplateUpdateDialog = ({
   );
   const emptyPreviewCount = previewRows.filter((row) => row.willBeEmpty).length;
   const totalEmptyAfterConversionCount = allPreviewRows.filter((row) => row.willBeEmpty).length;
+  const selectedPreviewPlaceholderUsersToCreate = useMemo(
+    () => Array.from(new Set(previewRows.flatMap((row) => row.placeholderEmailsToCreate))),
+    [previewRows]
+  );
+  const placeholderUsersToCreate = useMemo(
+    () =>
+      Array.from(
+        new Set(allPreviewRows.flatMap((row) => row.placeholderEmailsToCreate).filter(Boolean))
+      ),
+    [allPreviewRows]
+  );
   const isPreviewStatsLoading = previewRecordsQuery.isLoading || collaboratorsQuery.isLoading;
   const backupName = `${tableName}-模板更新备份-${formatBackupTimestamp(backupClock)}`;
   const isLoading = currentFieldsQuery.isLoading || templateFieldsQuery.isLoading;
@@ -720,7 +875,10 @@ export const TableTemplateUpdateDialog = ({
         await convertField(
           tableId,
           diff.currentField.id,
-          buildConvertFieldRo(diff.templateField, diff.currentField.name)
+          buildConvertFieldRo(diff.templateField, diff.currentField.name, {
+            sourceFieldType: diff.currentField.type,
+            autoCreatePlaceholderUsers,
+          })
         );
       }
 
@@ -737,7 +895,10 @@ export const TableTemplateUpdateDialog = ({
   };
 
   const handleExecuteClick = () => {
-    if (updateFieldTypes && totalEmptyAfterConversionCount > 0) {
+    if (
+      updateFieldTypes &&
+      (totalEmptyAfterConversionCount > 0 || placeholderUsersToCreate.length > 0)
+    ) {
       setRiskConfirmOpen(true);
       return;
     }
@@ -820,6 +981,25 @@ export const TableTemplateUpdateDialog = ({
                     <Switch checked={updateFieldTypes} onCheckedChange={setUpdateFieldTypes} />
                   </div>
 
+                  {canAutoCreatePlaceholderUsers ? (
+                    <div className="rounded-md border border-dashed bg-background p-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 space-y-1">
+                          <div className="text-sm font-medium">未注册人员自动生成占位用户</div>
+                          <div className="text-xs text-muted-foreground">
+                            仅对“文本 -&gt; 用户”的人员列生效。未匹配内容会补成 `@未注册`
+                            后预览，并在执行时自动邀请为用户。
+                          </div>
+                        </div>
+                        <Switch
+                          checked={autoCreatePlaceholderUsers}
+                          onCheckedChange={setAutoCreatePlaceholderUsers}
+                          disabled={!updateFieldTypes}
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+
                   <div className="flex items-start justify-between gap-3 rounded-md border bg-background p-3">
                     <div className="min-w-0 space-y-1">
                       <div className="text-sm font-medium">更新前备份</div>
@@ -859,6 +1039,16 @@ export const TableTemplateUpdateDialog = ({
                         : `${updateFieldTypes ? totalEmptyAfterConversionCount : 0} 条`}
                     </span>
                   </div>
+                  {canAutoCreatePlaceholderUsers ? (
+                    <div className="mt-2 flex items-center justify-between gap-3">
+                      <span>占位用户</span>
+                      <span className="text-foreground">
+                        {isPreviewStatsLoading
+                          ? '统计中…'
+                          : `${updateFieldTypes && autoCreatePlaceholderUsers ? placeholderUsersToCreate.length : 0} 个`}
+                      </span>
+                    </div>
+                  ) : null}
                 </section>
               </div>
             </aside>
@@ -961,6 +1151,13 @@ export const TableTemplateUpdateDialog = ({
                                     <div key={line}>{line}</div>
                                   ))}
                                 </div>
+                                {autoCreatePlaceholderUsers &&
+                                field.templateField.type === FieldType.User &&
+                                TEXT_TO_USER_SOURCE_TYPES.has(field.currentField.type) ? (
+                                  <div className="text-xs text-muted-foreground">
+                                    未匹配内容会自动补成 `@未注册` 后创建用户。
+                                  </div>
+                                ) : null}
                                 <div
                                   className={cn(
                                     'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs',
@@ -1025,6 +1222,19 @@ export const TableTemplateUpdateDialog = ({
                         </EmptyAnalysisState>
                       ) : (
                         <>
+                          {autoCreatePlaceholderUsers &&
+                          selectedPreviewPlaceholderUsersToCreate.length > 0 ? (
+                            <Alert>
+                              <WandSparkles className="size-4" />
+                              <AlertTitle>将自动创建占位用户</AlertTitle>
+                              <AlertDescription>
+                                当前字段预览涉及 {selectedPreviewPlaceholderUsersToCreate.length}{' '}
+                                个未注册人员：
+                                {formatList(selectedPreviewPlaceholderUsersToCreate)}。
+                              </AlertDescription>
+                            </Alert>
+                          ) : null}
+
                           {emptyPreviewCount > 0 && (
                             <Alert variant="destructive">
                               <AlertTriangle className="size-4" />
@@ -1085,6 +1295,11 @@ export const TableTemplateUpdateDialog = ({
                                         非空内容在转换后为空。
                                       </div>
                                     )}
+                                    {row.placeholderEmailsToCreate.length > 0 ? (
+                                      <div className="mt-2 text-xs text-muted-foreground">
+                                        将创建占位用户：{formatList(row.placeholderEmailsToCreate)}
+                                      </div>
+                                    ) : null}
                                   </div>
                                 ))}
                               </div>
@@ -1113,11 +1328,23 @@ export const TableTemplateUpdateDialog = ({
       <AlertDialog open={riskConfirmOpen} onOpenChange={setRiskConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>确认执行有风险的模板更新？</AlertDialogTitle>
+            <AlertDialogTitle>确认执行模板更新？</AlertDialogTitle>
             <AlertDialogDescription>
-              当前检测到 {totalEmptyAfterConversionCount}{' '}
-              条原值非空记录在字段转换后会变为空。继续执行会按当前模板补齐字段并转换字段类型/设置，
-              这些记录的对应字段值可能丢失。建议确认右侧转换预览，必要时保持“更新前备份”开启。
+              {totalEmptyAfterConversionCount > 0
+                ? `当前检测到 ${totalEmptyAfterConversionCount} 条原值非空记录在字段转换后会变为空。`
+                : null}
+              {totalEmptyAfterConversionCount > 0 && placeholderUsersToCreate.length > 0
+                ? ' '
+                : null}
+              {placeholderUsersToCreate.length > 0
+                ? `同时将自动创建 ${placeholderUsersToCreate.length} 个未注册占位用户：${formatList(
+                    placeholderUsersToCreate
+                  )}。`
+                : null}
+              {totalEmptyAfterConversionCount > 0 || placeholderUsersToCreate.length > 0
+                ? ' '
+                : null}
+              继续执行会按当前模板补齐字段并转换字段类型/设置。建议先确认右侧转换预览，必要时保持“更新前备份”开启。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

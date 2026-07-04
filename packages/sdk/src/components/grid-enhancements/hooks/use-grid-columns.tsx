@@ -24,6 +24,7 @@ import type { IButtonClickStatusHook } from '../../../hooks';
 import { useFields, useTablePermission, useView } from '../../../hooks';
 import type { IFieldInstance, NumberField, Record } from '../../../model';
 import type { GridView } from '../../../model/view';
+import { getUserDisplayName } from '../../cell-value/cell-user';
 import { isMarkdownShowAs, stripMarkdown } from '../../editor/long-text/utils';
 import { getFilterFieldIds } from '../../filter/view-filter/utils';
 import type { IGridTheme } from '../../grid/configs';
@@ -548,7 +549,7 @@ export const useCreateCellValue2GridDisplay = (
               const { title, avatarUrl } = item;
               return {
                 ...item,
-                name: title,
+                name: getUserDisplayName(item),
                 avatarUrl,
               };
             });

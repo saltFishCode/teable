@@ -1,13 +1,19 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { IAdminUserItemVo } from '@teable/openapi';
-import { getAdminUsers } from '@teable/openapi';
+import { getAdminUsers, updateAdminUserName } from '@teable/openapi';
 import {
   Avatar,
   AvatarFallback,
   AvatarImage,
   Badge,
   Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   Input,
+  Label,
   Skeleton,
   Table,
   TableBody,
@@ -16,6 +22,7 @@ import {
   TableHeader,
   TableRow,
 } from '@teable/ui-lib/shadcn';
+import { toast } from '@teable/ui-lib/shadcn/ui/sonner';
 import dayjs from 'dayjs';
 import { useTranslation } from 'next-i18next';
 import { useMemo, useState } from 'react';
@@ -83,8 +90,11 @@ const UserTableSkeleton = () => {
 
 export const UsersPage = () => {
   const { t } = useTranslation('common');
+  const queryClient = useQueryClient();
   const [searchInput, setSearchInput] = useState('');
   const [page, setPage] = useState(0);
+  const [editingUser, setEditingUser] = useState<IAdminUserItemVo | null>(null);
+  const [editingName, setEditingName] = useState('');
 
   const search = searchInput.trim();
 
@@ -100,6 +110,22 @@ export const UsersPage = () => {
 
   const total = data?.total ?? 0;
   const users = data?.users ?? [];
+  const updateUserNameMutation = useMutation({
+    mutationFn: ({ userId, name }: { userId: string; name: string }) =>
+      updateAdminUserName(userId, { name }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      setEditingUser(null);
+      toast.success(t('admin.userList.updateNameSuccess', { defaultValue: 'User name updated.' }));
+    },
+    onError: (error) => {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t('admin.userList.updateNameFailed', { defaultValue: 'Failed to update user name.' })
+      );
+    },
+  });
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const range = useMemo(() => {
     if (!total) {
@@ -110,6 +136,27 @@ export const UsersPage = () => {
     const end = Math.min((page + 1) * PAGE_SIZE, total);
     return `${start}-${end}`;
   }, [page, total]);
+  const trimmedEditingName = editingName.trim();
+  const canSaveEditingName =
+    Boolean(editingUser) &&
+    Boolean(trimmedEditingName) &&
+    trimmedEditingName !== editingUser?.name &&
+    !updateUserNameMutation.isPending;
+
+  const openEditUserName = (user: IAdminUserItemVo) => {
+    setEditingUser(user);
+    setEditingName(user.name);
+  };
+
+  const saveEditUserName = async () => {
+    if (!editingUser || !canSaveEditingName) {
+      return;
+    }
+    await updateUserNameMutation.mutateAsync({
+      userId: editingUser.id,
+      name: trimmedEditingName,
+    });
+  };
 
   return (
     <div className="flex size-full flex-col overflow-auto px-8 py-6">
@@ -171,7 +218,9 @@ export const UsersPage = () => {
                   <TableHead className="min-w-72">
                     {t('admin.userList.columns.user', { defaultValue: 'User' })}
                   </TableHead>
-                  <TableHead className="min-w-56">{t('common.email', { defaultValue: 'Email' })}</TableHead>
+                  <TableHead className="min-w-56">
+                    {t('common.email', { defaultValue: 'Email' })}
+                  </TableHead>
                   <TableHead className="min-w-40">
                     {t('admin.userList.columns.phone', { defaultValue: 'Phone' })}
                   </TableHead>
@@ -205,7 +254,17 @@ export const UsersPage = () => {
                           <AvatarFallback>{user.name.slice(0, 1).toUpperCase()}</AvatarFallback>
                         </Avatar>
                         <div className="space-y-1">
-                          <div className="font-medium">{user.name}</div>
+                          <div className="flex items-center gap-2">
+                            <div className="font-medium">{user.name}</div>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-6 px-2 text-xs"
+                              onClick={() => openEditUserName(user)}
+                            >
+                              {t('admin.userList.actions.rename', { defaultValue: 'Rename' })}
+                            </Button>
+                          </div>
                           <div className="text-xs text-muted-foreground">{user.id}</div>
                         </div>
                       </div>
@@ -214,7 +273,9 @@ export const UsersPage = () => {
                       <div className="space-y-1">
                         <div>{user.email}</div>
                         {user.email !== user.email.toLowerCase() && (
-                          <div className="text-xs text-muted-foreground">{user.email.toLowerCase()}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {user.email.toLowerCase()}
+                          </div>
                         )}
                       </div>
                     </TableCell>
@@ -253,8 +314,10 @@ export const UsersPage = () => {
                           {formatDateTime(user.lastModifiedTime)}
                         </div>
                         <div>
-                          {t('admin.userList.lifecycle.deactivated', { defaultValue: 'Deactivated' })}:{' '}
-                          {formatDateTime(user.deactivatedTime)}
+                          {t('admin.userList.lifecycle.deactivated', {
+                            defaultValue: 'Deactivated',
+                          })}
+                          : {formatDateTime(user.deactivatedTime)}
                         </div>
                         <div>
                           {t('admin.userList.lifecycle.deleted', { defaultValue: 'Deleted' })}:{' '}
@@ -294,7 +357,11 @@ export const UsersPage = () => {
           })}
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={() => setPage((value) => value - 1)} disabled={page === 0}>
+          <Button
+            variant="outline"
+            onClick={() => setPage((value) => value - 1)}
+            disabled={page === 0}
+          >
             {t('actions.previous', { defaultValue: 'Previous' })}
           </Button>
           <div className="min-w-20 text-center text-sm text-muted-foreground">
@@ -309,6 +376,59 @@ export const UsersPage = () => {
           </Button>
         </div>
       </div>
+      <Dialog
+        open={Boolean(editingUser)}
+        onOpenChange={(open) => {
+          if (!open && !updateUserNameMutation.isPending) {
+            setEditingUser(null);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {t('admin.userList.updateNameTitle', { defaultValue: 'Update user name' })}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="admin-user-name">
+                {t('admin.userList.updateNameLabel', { defaultValue: 'User name' })}
+              </Label>
+              <Input
+                id="admin-user-name"
+                value={editingName}
+                onChange={(event) => setEditingName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    void saveEditUserName();
+                  }
+                }}
+              />
+            </div>
+            {editingUser && (
+              <div className="text-sm text-muted-foreground">
+                {editingUser.email} · {editingUser.id}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={updateUserNameMutation.isPending}
+              onClick={() => setEditingUser(null)}
+            >
+              {t('actions.cancel', { defaultValue: 'Cancel' })}
+            </Button>
+            <Button disabled={!canSaveEditingName} onClick={() => void saveEditUserName()}>
+              {updateUserNameMutation.isPending
+                ? t('actions.saving', { defaultValue: 'Saving...' })
+                : t('actions.save', { defaultValue: 'Save' })}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

@@ -167,7 +167,7 @@ interface IInternalMonthlyOutputRow {
   sourceBaseName: string;
   sourceTableName: string;
   shotNo: string;
-  personName: string;
+  personLabel: string;
   stageName: string;
   pieceworkAmount: number;
   recordCount: number;
@@ -193,6 +193,7 @@ const MONTHLY_OUTPUT_STAGE_FIELD_NAME = '工序';
 const MONTHLY_OUTPUT_AMOUNT_FIELD_NAME = '人员计件';
 const MONTHLY_OUTPUT_RECORD_COUNT_FIELD_NAME = '记录数';
 const MONTHLY_OUTPUT_REQUIRED_BASE_FIELDS = ['项目名', '下发日期', '镜头号'];
+const PLACEHOLDER_EMAIL_SUFFIX = '@未注册';
 const MONTHLY_OUTPUT_STAGE_DEFINITIONS: IMonthlyOutputStageDefinition[] = [
   { stageName: '一原', personFieldName: '一原人员', pieceworkFieldName: '一原个人计件' },
   {
@@ -207,7 +208,9 @@ const MONTHLY_OUTPUT_STAGE_DEFINITIONS: IMonthlyOutputStageDefinition[] = [
     pieceworkFieldName: '二原作监个人计件',
   },
   { stageName: '动画', personFieldName: '动画人员', pieceworkFieldName: '动画个人计件' },
+  { stageName: '动检', personFieldName: '动检人员', pieceworkFieldName: '动检个人计件' },
   { stageName: '上色', personFieldName: '上色人员', pieceworkFieldName: '上色个人计件' },
+  { stageName: '色检', personFieldName: '色检人员', pieceworkFieldName: '色检个人计件' },
 ];
 const MONTHLY_OUTPUT_TABLE_FIELDS: IFieldRo[] = [
   {
@@ -332,7 +335,7 @@ export class StatsService {
         .join(', ');
       throw new CustomHttpException(
         `存在不符合制片模板的来源表：${invalidNames}`,
-        HttpErrorCode.BAD_REQUEST
+        HttpErrorCode.VALIDATION_ERROR
       );
     }
 
@@ -351,7 +354,7 @@ export class StatsService {
           .join(', ');
         throw new CustomHttpException(
           `所选日期字段不适用于以下来源表：${invalidNames}`,
-          HttpErrorCode.BAD_REQUEST
+          HttpErrorCode.VALIDATION_ERROR
         );
       }
     }
@@ -604,6 +607,38 @@ export class StatsService {
     return String(value ?? '').trim();
   }
 
+  private toPersonName(value: unknown): string {
+    const text = this.toText(value);
+    return text.endsWith(PLACEHOLDER_EMAIL_SUFFIX)
+      ? text.slice(0, -PLACEHOLDER_EMAIL_SUFFIX.length)
+      : text;
+  }
+
+  private asRecord(value: unknown): Record<string, unknown> | undefined {
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined;
+  }
+
+  private toPersonText(value: unknown): string {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const text = this.toPersonText(item);
+        if (text) {
+          return text;
+        }
+      }
+      return '';
+    }
+
+    const user = this.asRecord(value);
+    if (user) {
+      return this.toPersonName(user.title || user.name || user.email || user.id);
+    }
+
+    return this.toPersonName(value);
+  }
+
   // 按镜头号聚合成一行一镜头。shot 级属性（项目/下发日期/集数/卡数/备注）取首个非空；
   // 动画张数=Σ关键帧张数、着色张数=ΣAI上色张数（同镜头被拆成多人员行时合回一行）。保持首次出现顺序。
   private aggregateByShot(records: IRecord[]): IBillingRow[] {
@@ -704,9 +739,7 @@ export class StatsService {
       }
 
       const fields = await this.fieldOpenApiService.getFields(table.id, { filterHidden: false });
-      const inspection = this.inspectMonthlyOutputTemplateFields(
-        new Set(fields.map((field) => field.name))
-      );
+      const inspection = this.inspectMonthlyOutputTemplateFields(fields);
       resolved.push({
         baseId: base.id,
         baseName: base.name,
@@ -722,18 +755,26 @@ export class StatsService {
     return resolved;
   }
 
-  private inspectMonthlyOutputTemplateFields(fieldNames: Set<string>): {
+  private inspectMonthlyOutputTemplateFields(
+    fields: Array<{ name: string; type?: FieldType; options?: unknown }>
+  ): {
     isValid: boolean;
     missingRequiredFields: string[];
     matchedStages: IMonthlyOutputStageDefinition[];
   } {
+    const fieldByName = new Map(fields.map((field) => [field.name, field]));
     const missingRequiredFields = MONTHLY_OUTPUT_REQUIRED_BASE_FIELDS.filter(
-      (fieldName) => !fieldNames.has(fieldName)
+      (fieldName) => !fieldByName.has(fieldName)
     );
-    const matchedStages = MONTHLY_OUTPUT_STAGE_DEFINITIONS.filter(
-      ({ personFieldName, pieceworkFieldName }) =>
-        fieldNames.has(personFieldName) && fieldNames.has(pieceworkFieldName)
-    );
+    const matchedStages: IMonthlyOutputStageDefinition[] = [];
+
+    for (const stage of MONTHLY_OUTPUT_STAGE_DEFINITIONS) {
+      if (!fieldByName.has(stage.personFieldName) || !fieldByName.has(stage.pieceworkFieldName)) {
+        continue;
+      }
+
+      matchedStages.push(stage);
+    }
 
     if (matchedStages.length === 0) {
       missingRequiredFields.push('至少一组“人员 + 个人计件”字段');
@@ -773,8 +814,8 @@ export class StatsService {
         const shotNo = this.toText(fields[SHOT_NO_FIELD_NAME]) || record.id;
 
         for (const stage of source.matchedStages) {
-          const personName = this.toText(fields[stage.personFieldName]);
-          if (!personName) {
+          const personLabel = this.toPersonText(fields[stage.personFieldName]);
+          if (!personLabel) {
             continue;
           }
 
@@ -784,7 +825,7 @@ export class StatsService {
             sourceBaseName: source.baseName,
             sourceTableName: source.tableName,
             shotNo,
-            personName,
+            personLabel,
             stageName: stage.stageName,
             pieceworkAmount: this.toNumber(fields[stage.pieceworkFieldName]),
             recordCount: 1,
@@ -799,7 +840,7 @@ export class StatsService {
         a.sourceBaseName.localeCompare(b.sourceBaseName, 'zh-CN') ||
         a.sourceTableName.localeCompare(b.sourceTableName, 'zh-CN') ||
         a.shotNo.localeCompare(b.shotNo, 'zh-CN') ||
-        a.personName.localeCompare(b.personName, 'zh-CN') ||
+        a.personLabel.localeCompare(b.personLabel, 'zh-CN') ||
         a.stageName.localeCompare(b.stageName, 'zh-CN')
       );
     });
@@ -927,7 +968,7 @@ export class StatsService {
     for (let i = 0; i < records.length; i += CREATE_BATCH_SIZE) {
       await this.recordOpenApiService.createRecords(tableId, {
         fieldKeyType: FieldKeyType.Name,
-        typecast: true,
+        typecast: false,
         records: records.slice(i, i + CREATE_BATCH_SIZE),
       });
     }
@@ -1237,13 +1278,13 @@ export class StatsService {
     seq: number
   ): Record<string, unknown> {
     return {
-      [MONTHLY_OUTPUT_PRIMARY_FIELD_NAME]: `${seq}. ${row.personName} / ${row.stageName}`,
+      [MONTHLY_OUTPUT_PRIMARY_FIELD_NAME]: `${seq}. ${row.personLabel} / ${row.stageName}`,
       [MONTHLY_OUTPUT_PROJECT_FIELD_NAME]: row.projectName,
       [MONTHLY_OUTPUT_SOURCE_SPACE_FIELD_NAME]: row.sourceSpaceName,
       [MONTHLY_OUTPUT_SOURCE_BASE_FIELD_NAME]: row.sourceBaseName,
       [MONTHLY_OUTPUT_SOURCE_TABLE_FIELD_NAME]: row.sourceTableName,
       [MONTHLY_OUTPUT_SHOT_NO_FIELD_NAME]: row.shotNo,
-      [MONTHLY_OUTPUT_PERSON_FIELD_NAME]: row.personName,
+      [MONTHLY_OUTPUT_PERSON_FIELD_NAME]: row.personLabel,
       [MONTHLY_OUTPUT_STAGE_FIELD_NAME]: row.stageName,
       [MONTHLY_OUTPUT_AMOUNT_FIELD_NAME]: row.pieceworkAmount,
       [MONTHLY_OUTPUT_RECORD_COUNT_FIELD_NAME]: row.recordCount,
@@ -1272,7 +1313,10 @@ export class StatsService {
     const normalizedTo = this.toText(to);
     if (!normalizedFieldName) {
       if (normalizedFrom || normalizedTo) {
-        throw new CustomHttpException('请选择日期字段后再设置时间范围', HttpErrorCode.BAD_REQUEST);
+        throw new CustomHttpException(
+          '请选择日期字段后再设置时间范围',
+          HttpErrorCode.VALIDATION_ERROR
+        );
       }
       return undefined;
     }
@@ -1280,7 +1324,7 @@ export class StatsService {
     const fromTime = normalizedFrom ? this.parseDateBound(normalizedFrom, 'start') : undefined;
     const toTime = normalizedTo ? this.parseDateBound(normalizedTo, 'end') : undefined;
     if (fromTime != null && toTime != null && fromTime > toTime) {
-      throw new CustomHttpException('开始日期不能晚于结束日期', HttpErrorCode.BAD_REQUEST);
+      throw new CustomHttpException('开始日期不能晚于结束日期', HttpErrorCode.VALIDATION_ERROR);
     }
 
     return {
@@ -1294,7 +1338,7 @@ export class StatsService {
     const suffix = mode === 'start' ? 'T00:00:00.000Z' : 'T23:59:59.999Z';
     const parsed = new Date(value.includes('T') ? value : `${value}${suffix}`).getTime();
     if (!Number.isFinite(parsed)) {
-      throw new CustomHttpException(`无效日期：${value}`, HttpErrorCode.BAD_REQUEST);
+      throw new CustomHttpException(`无效日期：${value}`, HttpErrorCode.VALIDATION_ERROR);
     }
     return parsed;
   }

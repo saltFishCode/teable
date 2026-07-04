@@ -5,6 +5,7 @@ import { CollaboratorModule } from '../../collaborator/collaborator.module';
 import { ComputedModule } from '../../record/computed/computed.module';
 import { TableIndexService } from '../../table/table-index.service';
 import { TableDomainQueryModule } from '../../table-domain';
+import { UserModule } from '../../user/user.module';
 import { ViewModule } from '../../view/view.module';
 import { FieldModule } from '../field.module';
 import { FieldConvertingLinkService } from './field-converting-link.service';
@@ -24,6 +25,7 @@ import { LinkFieldQueryService } from './link-field-query.service';
     CollaboratorModule,
     TableDomainQueryModule,
     ComputedModule,
+    UserModule,
   ],
   providers: [
     DbProvider,

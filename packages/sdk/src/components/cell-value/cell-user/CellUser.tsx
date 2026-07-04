@@ -2,6 +2,7 @@ import type { IUserCellValue } from '@teable/core';
 import { cn } from '@teable/ui-lib';
 import { useMemo } from 'react';
 import type { ICellValue } from '../type';
+import { getUserDisplayName } from './getUserDisplayName';
 import { UserTag } from './UserTag';
 
 interface ICellUser extends ICellValue<IUserCellValue | IUserCellValue[]> {
@@ -32,7 +33,7 @@ export const CellUser = (props: ICellUser) => {
         return (
           <UserTag
             key={id}
-            name={title}
+            name={getUserDisplayName(itemVal)}
             avatar={avatarUrl}
             className={itemClassName}
             formatImageUrl={formatImageUrl}

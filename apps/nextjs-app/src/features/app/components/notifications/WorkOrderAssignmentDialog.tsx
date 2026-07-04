@@ -167,9 +167,9 @@ const getCurrentPiecework = (detail?: INotificationWorkOrderAssignmentVo) => {
 };
 
 const StageFieldItem = ({ label, value }: { label: string; value: React.ReactNode }) => (
-  <div className="rounded-lg border bg-background px-3 py-2.5">
-    <div className="mb-1 text-xs text-muted-foreground">{label}</div>
-    <div className="text-sm">{value}</div>
+  <div className="grid grid-cols-[8rem_1fr] gap-x-2.5 py-1.5 text-xs leading-relaxed">
+    <span className="text-right text-muted-foreground/80" title={label}>{label}：</span>
+    <span className="min-w-0 break-words">{value}</span>
   </div>
 );
 
@@ -180,7 +180,7 @@ const StageFieldsCard = ({
   section: IWorkOrderAssignmentSection;
   dayjs: ReturnType<typeof useLanDayjs>;
 }) => (
-  <div className="grid gap-3 md:grid-cols-2">
+  <div className="rounded-md bg-muted/30 px-4 py-1">
     {section.fields.map((field) => (
       <StageFieldItem
         key={field.name}
@@ -236,50 +236,48 @@ const WorkOrderAssignmentBody = ({
   return (
     <FilePreviewProvider>
     <div className="space-y-4">
-      <div className="space-y-2">
-        <div className="text-xs text-muted-foreground">
-          {isCurrentStage ? '已有产物' : '产物'}
+        <div className="space-y-2">
+          <div className="text-sm font-medium text-foreground">
+            {isCurrentStage ? '已有产物' : '产物'}
+          </div>
+          {renderFieldValue(FieldType.Attachment, artifactValue, dayjs)}
         </div>
-        {renderFieldValue(FieldType.Attachment, artifactValue, dayjs)}
-      </div>
 
-      {isCurrentStage ? (
-        <>
-          <div className="space-y-2">
-            <div className="text-xs text-muted-foreground">追加产物</div>
-            <UploadAttachment
-              mode="local"
-              className="max-h-48"
-              attachments={attachments}
-              onChange={(value) => onAttachmentsChange(value ?? [])}
-              attachmentManager={attachmentManager}
-            />
-          </div>
+        {isCurrentStage ? (
+          <>
+            <div className="space-y-2">
+              <div className="text-sm font-medium text-foreground">追加产物</div>
+              <UploadAttachment
+                mode="local"
+                className="max-h-48"
+                attachments={attachments}
+                onChange={(value) => onAttachmentsChange(value ?? [])}
+                attachmentManager={attachmentManager}
+              />
+            </div>
 
-          <div className="space-y-2">
-            <div className="text-xs text-muted-foreground">个人计件</div>
-            <Input
-              type="number"
-              min={0}
-              value={piecework}
-              onChange={(event) => onPieceworkChange(event.target.value)}
-              disabled={detail.taskState === 'expired'}
-            />
-          </div>
+            <div className="space-y-2">
+              <div className="text-sm font-medium text-foreground">个人计件</div>
+              <Input
+                type="number"
+                min={0}
+                value={piecework}
+                onChange={(event) => onPieceworkChange(event.target.value)}
+                disabled={detail.taskState === 'expired'}
+              />
+            </div>
 
-          <div className="text-xs text-muted-foreground">
-            提交后会更新时间与制作状态，已提交后也可以继续追加附件。
-          </div>
-        </>
-      ) : null}
+            <div className="text-xs text-muted-foreground">
+              提交后会更新时间与制作状态，已提交后也可以继续追加附件。
+            </div>
+          </>
+        ) : null}
 
       {otherFields.length ? (
-        <div>
-          <StageFieldsCard
-            section={{ ...(selectedSection as IWorkOrderAssignmentSection), fields: otherFields }}
-            dayjs={dayjs}
-          />
-        </div>
+        <StageFieldsCard
+          section={{ ...(selectedSection as IWorkOrderAssignmentSection), fields: otherFields }}
+          dayjs={dayjs}
+        />
       ) : null}
     </div>
     </FilePreviewProvider>
@@ -376,10 +374,11 @@ export const WorkOrderAssignmentDialog = ({
                   <Button
                     variant="ghost"
                     size="xs"
-                    className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                    className="h-6 gap-0.5 px-1.5 text-xs text-muted-foreground hover:text-foreground"
                     onClick={() => setSelectedStage(previousSection.process)}
                   >
-                    <ChevronLeft className="size-4" />
+                    <ChevronLeft className="size-3.5" />
+                    <span className="truncate max-w-[80px]">{previousSection.process}</span>
                   </Button>
                 ) : null}
                 <DialogTitle>
@@ -391,10 +390,11 @@ export const WorkOrderAssignmentDialog = ({
                   <Button
                     variant="ghost"
                     size="xs"
-                    className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                    className="h-6 gap-0.5 px-1.5 text-xs text-muted-foreground hover:text-foreground"
                     onClick={() => setSelectedStage(nextSection.process)}
                   >
-                    <ChevronRight className="size-4" />
+                    <span className="truncate max-w-[80px]">{nextSection.process}</span>
+                    <ChevronRight className="size-3.5" />
                   </Button>
                 ) : null}
               </div>

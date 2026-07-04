@@ -20,9 +20,11 @@ import {
   isLinkLookupOptions,
   PRIMARY_SUPPORTED_TYPES,
   RecordOpBuilder,
+  Role,
 } from '@teable/core';
-import { PrismaService } from '@teable/db-main-prisma';
 import { DataPrismaService } from '@teable/db-data-prisma';
+import { PrismaService } from '@teable/db-main-prisma';
+import { isInvitationEmail, PrincipalType } from '@teable/openapi';
 import { Knex } from 'knex';
 import { difference, intersection, isEmpty, isEqual, keyBy, set, uniq } from 'lodash';
 import { InjectModel } from 'nest-knexjs';
@@ -45,6 +47,7 @@ import { isLinkCellValue } from '../../calculation/utils/detect-link';
 import { CollaboratorService } from '../../collaborator/collaborator.service';
 import { ComputedOrchestratorService } from '../../record/computed/services/computed-orchestrator.service';
 import { TableIndexService } from '../../table/table-index.service';
+import { UserService } from '../../user/user.service';
 import { FieldService } from '../field.service';
 import type { IFieldInstance, IFieldMap } from '../model/factory';
 import { createFieldInstanceByRaw, createFieldInstanceByVo } from '../model/factory';
@@ -59,6 +62,8 @@ import type { SingleSelectFieldDto } from '../model/field-dto/single-select-fiel
 import type { UserFieldDto } from '../model/field-dto/user-field.dto';
 import { FieldConvertingLinkService } from './field-converting-link.service';
 import { FieldSupplementService } from './field-supplement.service';
+
+const placeholderEmailDomain = '未注册';
 
 @Injectable()
 export class FieldConvertingService {
@@ -76,6 +81,7 @@ export class FieldConvertingService {
     private readonly collaboratorService: CollaboratorService,
     private readonly tableIndexService: TableIndexService,
     private readonly computedOrchestrator: ComputedOrchestratorService,
+    private readonly userService: UserService,
     @InjectModel(DATA_KNEX) private readonly knex: Knex
   ) {}
 
@@ -1180,7 +1186,125 @@ export class FieldConvertingService {
     return isEmpty(opsMap) ? undefined : { [tableId]: opsMap };
   }
 
-  private async convert2User(tableId: string, newField: UserFieldDto, oldField: IFieldInstance) {
+  private isMatchedUserValue(
+    value: string,
+    tableCollaborators: {
+      id: string;
+      name: string;
+      email: string;
+    }[]
+  ) {
+    const normalizedValue = value.trim().toLowerCase();
+    return tableCollaborators.some(
+      (user) =>
+        value === user.id || value === user.name || normalizedValue === user.email.toLowerCase()
+    );
+  }
+
+  private toPlaceholderInvitationEmail(value: string) {
+    const trimmedValue = value.trim();
+    if (!trimmedValue) {
+      return null;
+    }
+
+    const normalizedValue = trimmedValue.toLowerCase();
+    if (isInvitationEmail(normalizedValue)) {
+      return normalizedValue;
+    }
+
+    const placeholderEmail = `${trimmedValue}@${placeholderEmailDomain}`.toLowerCase();
+    return isInvitationEmail(placeholderEmail) ? placeholderEmail : null;
+  }
+
+  private async ensurePlaceholderUsersForConversion(
+    tableId: string,
+    candidateValues: string[],
+    tableCollaborators: {
+      id: string;
+      name: string;
+      email: string;
+      avatar: string | null;
+      isSystem: boolean | null;
+    }[]
+  ) {
+    const collaboratorSet = new Set(
+      tableCollaborators.flatMap((user) => [user.id, user.name, user.email].filter(Boolean))
+    );
+    const placeholderEmails = uniq(candidateValues)
+      .filter((value) => !this.isMatchedUserValue(value, tableCollaborators))
+      .map((value) => this.toPlaceholderInvitationEmail(value))
+      .filter((value): value is string => Boolean(value))
+      .filter((value) => !collaboratorSet.has(value));
+
+    if (!placeholderEmails.length) {
+      return tableCollaborators;
+    }
+
+    const { baseId } = await this.prismaService.txClient().tableMeta.findUniqueOrThrow({
+      where: { id: tableId },
+      select: { baseId: true },
+    });
+    const base = await this.prismaService.txClient().base.findUniqueOrThrow({
+      where: { id: baseId },
+      select: { spaceId: true },
+    });
+
+    const usersToAdd: { principalId: string; principalType: PrincipalType }[] = [];
+    const resolvedUserIds: string[] = [];
+    for (const email of placeholderEmails) {
+      const existingUser = await this.userService.getUserByEmail(email);
+      const user = existingUser ?? (await this.userService.createUser({ email }));
+      resolvedUserIds.push(user.id);
+    }
+
+    const existedCollaborators = resolvedUserIds.length
+      ? await this.prismaService.txClient().collaborator.findMany({
+          where: {
+            principalId: { in: resolvedUserIds },
+            principalType: PrincipalType.User,
+            resourceId: { in: [baseId, base.spaceId] },
+          },
+          select: { principalId: true },
+        })
+      : [];
+    const existedCollaboratorIds = new Set(
+      existedCollaborators.map((collaborator) => collaborator.principalId)
+    );
+
+    for (const userId of uniq(resolvedUserIds)) {
+      if (existedCollaboratorIds.has(userId)) {
+        continue;
+      }
+      usersToAdd.push({
+        principalId: userId,
+        principalType: PrincipalType.User,
+      });
+    }
+
+    if (usersToAdd.length) {
+      await this.collaboratorService.addBaseCollaborators(baseId, {
+        role: Role.Viewer,
+        collaborators: usersToAdd,
+      });
+    }
+
+    const lookupValues = uniq(
+      [...candidateValues, ...placeholderEmails].flatMap((value) => [value, value.toLowerCase()])
+    );
+    return this.collaboratorService.getUserCollaboratorsByTableId(tableId, {
+      containsIn: {
+        keys: ['id', 'name', 'email', 'phone'],
+        values: lookupValues,
+      },
+    });
+  }
+
+  private async convert2User(
+    tableId: string,
+    newField: UserFieldDto,
+    oldField: IFieldInstance,
+    autoCreatePlaceholderUsers?: boolean
+  ) {
     const fieldId = newField.id;
     const records = await this.getExistRecords(tableId, oldField);
     const opsMap: { [recordId: string]: IOtOperation[] } = {};
@@ -1198,15 +1322,22 @@ export class FieldConvertingService {
       .map((v) => (v ? v.split(',').map((s) => s.trim()) : []))
       .flat()
       .filter(Boolean);
-    const tableCollaborators = await this.collaboratorService.getUserCollaboratorsByTableId(
-      tableId,
-      {
-        containsIn: {
-          keys: ['id', 'name', 'email', 'phone'],
-          values: uniq(oldCvUserStrArr),
-        },
-      }
+    const collaboratorLookupValues = uniq(
+      oldCvUserStrArr.flatMap((value) => [value, value.toLowerCase()])
     );
+    let tableCollaborators = await this.collaboratorService.getUserCollaboratorsByTableId(tableId, {
+      containsIn: {
+        keys: ['id', 'name', 'email', 'phone'],
+        values: collaboratorLookupValues,
+      },
+    });
+    if (autoCreatePlaceholderUsers) {
+      tableCollaborators = await this.ensurePlaceholderUsersForConversion(
+        tableId,
+        oldCvUserStrArr,
+        tableCollaborators
+      );
+    }
 
     records.forEach((record, index) => {
       const oldCellValue = record.fields[fieldId];
@@ -1222,7 +1353,18 @@ export class FieldConvertingService {
       if (!cellStr) {
         return;
       }
-      const newCellValue = newField.convertStringToCellValue(cellStr, {
+      const normalizedCellStr = autoCreatePlaceholderUsers
+        ? cellStr
+            .split(',')
+            .map((value) => value.trim())
+            .map((value) =>
+              this.isMatchedUserValue(value, tableCollaborators)
+                ? value
+                : this.toPlaceholderInvitationEmail(value) ?? value
+            )
+            .join(', ')
+        : cellStr;
+      const newCellValue = newField.convertStringToCellValue(normalizedCellStr, {
         userSets: tableCollaborators,
       });
 
@@ -1291,7 +1433,8 @@ export class FieldConvertingService {
   private async modifyType(
     tableId: string,
     newField: IFieldInstance,
-    oldField: IFieldInstance
+    oldField: IFieldInstance,
+    autoCreatePlaceholderUsers?: boolean
   ): Promise<IOpsMap | undefined> {
     if (oldField.isComputed && newField.isComputed) {
       return;
@@ -1310,7 +1453,7 @@ export class FieldConvertingService {
     }
 
     if (newField.type === FieldType.User) {
-      return this.convert2User(tableId, newField, oldField);
+      return this.convert2User(tableId, newField, oldField, autoCreatePlaceholderUsers);
     }
 
     return this.basalConvert(tableId, newField, oldField);
@@ -1368,7 +1511,8 @@ export class FieldConvertingService {
   private async generateModifiedOps(
     tableId: string,
     newField: IFieldInstance,
-    oldField: IFieldInstance
+    oldField: IFieldInstance,
+    autoCreatePlaceholderUsers?: boolean
   ): Promise<IOpsMap | undefined> {
     const keys = this.getOriginFieldKeys(newField, oldField);
 
@@ -1376,14 +1520,23 @@ export class FieldConvertingService {
       return;
     }
 
-    // for field type change, isLookup change, isComputed change
+    // for field type, isLookup change, isComputed change
     if (keys.includes('type') || keys.includes('isComputed') || keys.includes('isLookup')) {
-      return this.modifyType(tableId, newField, oldField);
+      return this.modifyType(tableId, newField, oldField, autoCreatePlaceholderUsers);
     }
 
     // for same field with options change
     if (keys.includes('options') && majorOptionsKeyChanged(oldField.options, newField.options)) {
       return await this.modifyOptions(tableId, newField, oldField);
+    }
+
+    // for same field with value shape change but no major option-specific converter
+    if (
+      keys.includes('cellValueType') ||
+      keys.includes('isMultipleCellValue') ||
+      keys.includes('dbFieldType')
+    ) {
+      return this.modifyType(tableId, newField, oldField, autoCreatePlaceholderUsers);
     }
   }
 
@@ -1622,7 +1775,12 @@ export class FieldConvertingService {
 
     const newField = createFieldInstanceByVo(newFieldVo);
 
-    const modifiedOps = await this.generateModifiedOps(tableId, newField, oldField);
+    const modifiedOps = await this.generateModifiedOps(
+      tableId,
+      newField,
+      oldField,
+      updateFieldRo.autoCreatePlaceholderUsers
+    );
 
     // 2. collect changes effect by the supplement(link) field
     // supplementChange is only for link relationship change
