@@ -17,14 +17,11 @@ import {
   Button,
   Dialog,
   DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   FilePreviewItem,
   FilePreviewProvider,
   isImage,
 } from '@teable/ui-lib';
-import { Input, Textarea } from '@teable/ui-lib/shadcn';
+import { cn, Input, Textarea } from '@teable/ui-lib/shadcn';
 import { toast } from '@teable/ui-lib/shadcn/ui/sonner';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -36,6 +33,15 @@ interface IWorkOrderAssignmentDialogProps {
   notificationId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+}
+
+interface IWorkOrderAssignmentPanelProps {
+  notificationId?: string;
+  className?: string;
+  showCloseButton?: boolean;
+  emptyState?: React.ReactNode;
+  onClose?: () => void;
+  onSubmitted?: (data: INotificationWorkOrderAssignmentVo) => Promise<void> | void;
 }
 
 const isAttachmentItem = (value: unknown): value is IAttachmentItem =>
@@ -319,6 +325,27 @@ export const WorkOrderAssignmentDialog = ({
   open,
   onOpenChange,
 }: IWorkOrderAssignmentDialogProps) => {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[90vh] w-[min(96vw,960px)] max-w-[960px] flex-col overflow-hidden p-0">
+        <WorkOrderAssignmentPanel
+          notificationId={notificationId}
+          showCloseButton
+          onClose={() => onOpenChange(false)}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+export const WorkOrderAssignmentPanel = ({
+  notificationId,
+  className,
+  showCloseButton = false,
+  emptyState,
+  onClose,
+  onSubmitted,
+}: IWorkOrderAssignmentPanelProps) => {
   const dayjs = useLanDayjs();
   const queryClient = useQueryClient();
   const attachmentManager = useMemo(() => new AttachmentManager(2), []);
@@ -330,11 +357,11 @@ export const WorkOrderAssignmentDialog = ({
   const detailQuery = useQuery({
     queryKey: ['notification-work-order-assignment', notificationId],
     queryFn: () => getNotificationWorkOrderAssignment(notificationId!).then((res) => res.data),
-    enabled: open && Boolean(notificationId),
+    enabled: Boolean(notificationId),
   });
 
   useEffect(() => {
-    if (!open) {
+    if (!notificationId) {
       setPiecework('');
       setRemark('');
       setAttachments([]);
@@ -346,7 +373,7 @@ export const WorkOrderAssignmentDialog = ({
     setRemark(getCurrentRemark(detailQuery.data));
     setAttachments([]);
     setSelectedStage(detailQuery.data?.currentStage.process);
-  }, [detailQuery.data, open]);
+  }, [detailQuery.data, notificationId]);
 
   const submitMutation = useMutation({
     mutationFn: () =>
@@ -363,6 +390,7 @@ export const WorkOrderAssignmentDialog = ({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ReactQueryKeys.notifyList() }),
         queryClient.invalidateQueries({ queryKey: ReactQueryKeys.notifyUnreadCount() }),
+        onSubmitted ? Promise.resolve(onSubmitted(data)) : Promise.resolve(),
       ]);
       setPiecework(getCurrentPiecework(data));
       setRemark(getCurrentRemark(data));
@@ -392,6 +420,7 @@ export const WorkOrderAssignmentDialog = ({
     selectedIndex >= 0 && selectedIndex < stageSections.length - 1
       ? stageSections[selectedIndex + 1]
       : undefined;
+  const isCurrentStage = selectedSection?.process === detail?.currentStage.process;
   const canSubmit =
     Boolean(detail) &&
     detail.taskState !== 'expired' &&
@@ -399,9 +428,9 @@ export const WorkOrderAssignmentDialog = ({
     !submitMutation.isPending;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90vh] w-[min(96vw,960px)] max-w-[960px] flex-col overflow-hidden p-0">
-        <DialogHeader className="border-b px-6 py-4">
+    <div className={cn('flex h-full min-h-0 flex-col overflow-hidden', className)}>
+      <div className="shrink-0 border-b px-6 py-4">
+        {notificationId ? (
           <div className="flex items-start justify-between gap-4 pr-6">
             <div className="space-y-1">
               <div className="flex items-center gap-1.5">
@@ -413,14 +442,14 @@ export const WorkOrderAssignmentDialog = ({
                     onClick={() => setSelectedStage(previousSection.process)}
                   >
                     <ChevronLeft className="size-3.5" />
-                    <span className="truncate max-w-[80px]">{previousSection.process}</span>
+                    <span className="max-w-[80px] truncate">{previousSection.process}</span>
                   </Button>
                 ) : null}
-                <DialogTitle>
+                <div className="text-lg font-semibold text-foreground">
                   {selectedSection
-                    ? `${selectedSection.process}${selectedSection.process === detail?.currentStage.process ? '作品提交' : '产物查看'}`
+                    ? `${selectedSection.process}${isCurrentStage ? '作品提交' : '产物查看'}`
                     : '作品提交'}
-                </DialogTitle>
+                </div>
                 {nextSection ? (
                   <Button
                     variant="ghost"
@@ -428,7 +457,7 @@ export const WorkOrderAssignmentDialog = ({
                     className="h-6 gap-0.5 px-1.5 text-xs text-muted-foreground hover:text-foreground"
                     onClick={() => setSelectedStage(nextSection.process)}
                   >
-                    <span className="truncate max-w-[80px]">{nextSection.process}</span>
+                    <span className="max-w-[80px] truncate">{nextSection.process}</span>
                     <ChevronRight className="size-3.5" />
                   </Button>
                 ) : null}
@@ -443,43 +472,51 @@ export const WorkOrderAssignmentDialog = ({
               </Badge>
             )}
           </div>
-          {detail && (
-            <div className="grid grid-cols-2 gap-x-6 gap-y-2 pt-3 text-sm text-muted-foreground md:grid-cols-3">
-              <div>分配时间：{dayjs(detail.assignedAt).format('YYYY-MM-DD HH:mm')}</div>
-              <div>分配人员：{detail.assigner?.name || '-'}</div>
-              <div>提交人：{detail.assignee.name || '-'}</div>
-              <div>表名：{detail.tableName || '-'}</div>
-              <div>项目：{detail.project || '-'}</div>
-              <div>镜头号：{detail.shotNo || '-'}</div>
-            </div>
-          )}
-        </DialogHeader>
+        ) : (
+          <div className="text-lg font-semibold text-foreground">分配给我的</div>
+        )}
+        {detail && (
+          <div className="grid grid-cols-2 gap-x-6 gap-y-2 pt-3 text-sm text-muted-foreground md:grid-cols-3">
+            <div>分配时间：{dayjs(detail.assignedAt).format('YYYY-MM-DD HH:mm')}</div>
+            <div>分配人员：{detail.assigner?.name || '-'}</div>
+            <div>提交人：{detail.assignee.name || '-'}</div>
+            <div>表名：{detail.tableName || '-'}</div>
+            <div>项目：{detail.project || '-'}</div>
+            <div>镜头号：{detail.shotNo || '-'}</div>
+          </div>
+        )}
+      </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-          {detailQuery.isLoading ? (
-            <div className="text-sm text-muted-foreground">加载中…</div>
-          ) : !detail ? (
-            <div className="text-sm text-muted-foreground">未获取到任务信息</div>
-          ) : (
-            <WorkOrderAssignmentBody
-              detail={detail}
-              dayjs={dayjs}
-              piecework={piecework}
-              remark={remark}
-              attachments={attachments}
-              attachmentManager={attachmentManager}
-              selectedSection={selectedSection}
-              onPieceworkChange={setPiecework}
-              onRemarkChange={setRemark}
-              onAttachmentsChange={setAttachments}
-            />
-          )}
-        </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        {!notificationId ? (
+          emptyState ?? <div className="text-sm text-muted-foreground">请选择一个分配任务</div>
+        ) : detailQuery.isLoading ? (
+          <div className="text-sm text-muted-foreground">加载中…</div>
+        ) : !detail ? (
+          <div className="text-sm text-muted-foreground">未获取到任务信息</div>
+        ) : (
+          <WorkOrderAssignmentBody
+            detail={detail}
+            dayjs={dayjs}
+            piecework={piecework}
+            remark={remark}
+            attachments={attachments}
+            attachmentManager={attachmentManager}
+            selectedSection={selectedSection}
+            onPieceworkChange={setPiecework}
+            onRemarkChange={setRemark}
+            onAttachmentsChange={setAttachments}
+          />
+        )}
+      </div>
 
-        <DialogFooter className="border-t px-6 py-4">
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+      <div className="flex shrink-0 items-center justify-end gap-2 border-t px-6 py-4">
+        {showCloseButton ? (
+          <Button variant="ghost" onClick={onClose}>
             关闭
           </Button>
+        ) : null}
+        {notificationId ? (
           <Button disabled={!canSubmit} onClick={() => submitMutation.mutate()}>
             {submitMutation.isPending
               ? '提交中…'
@@ -487,8 +524,8 @@ export const WorkOrderAssignmentDialog = ({
                 ? '再次提交'
                 : '提交'}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        ) : null}
+      </div>
+    </div>
   );
 };

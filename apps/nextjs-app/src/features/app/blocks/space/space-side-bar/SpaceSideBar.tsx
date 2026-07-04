@@ -2,20 +2,21 @@ import { Database, Home, Trash2, ShieldUser } from '@teable/icons';
 import { useSession } from '@teable/sdk/hooks';
 import { cn } from '@teable/ui-lib/shadcn';
 import { Button } from '@teable/ui-lib/shadcn/ui/button';
-import { Building2 } from 'lucide-react';
+import { Building2, ListTodo } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'next-i18next';
-import { spaceConfig } from '@/features/i18n/space.config';
 import { PinList } from './PinList';
 import { SpaceList } from './SpaceList';
+import { spaceConfig } from '@/features/i18n/space.config';
 
 export const SpaceSideBar = (props: { isAdmin?: boolean | null }) => {
   const { isAdmin } = props;
   const router = useRouter();
-  const { t } = useTranslation(spaceConfig.i18nNamespaces);
+  const { t, i18n } = useTranslation(spaceConfig.i18nNamespaces);
   const { user } = useSession();
   const organization = user?.organization;
+  const assignmentLabel = i18n.language.startsWith('zh') ? '分配给我的' : 'Assigned to me';
 
   const pageRoutes: {
     href: string;
@@ -32,6 +33,11 @@ export const SpaceSideBar = (props: { isAdmin?: boolean | null }) => {
       href: '/space/shared-base',
       text: t('space:sharedBase.title'),
       Icon: Database,
+    },
+    {
+      href: '/space/assigned-to-me',
+      text: assignmentLabel,
+      Icon: ListTodo,
     },
     {
       href: `/enterprise/${organization?.id}`,

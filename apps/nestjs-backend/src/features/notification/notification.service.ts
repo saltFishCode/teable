@@ -17,9 +17,11 @@ import type { Prisma } from '@teable/db-main-prisma';
 import { PrismaService } from '@teable/db-main-prisma';
 import { MailTransporterType, MailType } from '@teable/openapi';
 import {
+  type IGetWorkOrderAssignmentNotificationListQuery,
   type IGetNotifyListQuery,
   type INotificationUnreadCountVo,
   type INotificationVo,
+  type IWorkOrderAssignmentNotificationListVo,
   type IUpdateNotifyStatusRo,
 } from '@teable/openapi';
 import { keyBy } from 'lodash';
@@ -71,6 +73,7 @@ type IWorkOrderAssignmentContext = {
 };
 
 const workOrderAssignmentKind = 'workOrderAssignment';
+const workOrderAssignmentContextMatcher = `"kind":"${workOrderAssignmentKind}"`;
 
 @Injectable()
 export class NotificationService {
@@ -540,6 +543,24 @@ export class NotificationService {
       notifications,
       nextCursor,
       summary,
+    };
+  }
+
+  async getWorkOrderAssignmentNotificationList(
+    userId: string,
+    query: IGetWorkOrderAssignmentNotificationListQuery
+  ): Promise<IWorkOrderAssignmentNotificationListVo> {
+    const where: Prisma.NotificationWhereInput = {
+      toUserId: userId,
+      messageI18n: {
+        contains: workOrderAssignmentContextMatcher,
+      },
+    };
+    const { records, nextCursor } = await this.getNotificationRecords(where, query.cursor);
+
+    return {
+      notifications: await this.getNotificationListVos(records),
+      nextCursor,
     };
   }
 

@@ -11,17 +11,18 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@teable/ui-lib/shadcn/ui/tooltip';
+import { ListTodo } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'next-i18next';
+import { useBaseList } from '../useBaseList';
+import { PinList } from './PinList';
 import { ChangelogNotification } from '@/components/changelog';
-import { SpaceInnerTrashModal } from '@/features/app/blocks/trash/SpaceInnerTrashModal';
 import { AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY } from '@/features/app/blocks/base/base-side-bar/singleTableTemplate';
+import { SpaceInnerTrashModal } from '@/features/app/blocks/trash/SpaceInnerTrashModal';
 import { TemplateModal } from '@/features/app/components/space/template';
 import { TemplateContext } from '@/features/app/components/space/template/context';
 import { spaceConfig } from '@/features/i18n/space.config';
-import { useBaseList } from '../useBaseList';
-import { PinList } from './PinList';
 
 export const SpaceInnerSideBar = (props: {
   renderSettingModal?: (children: React.ReactNode) => React.ReactNode;
@@ -29,8 +30,9 @@ export const SpaceInnerSideBar = (props: {
 }) => {
   const { renderSettingModal, renderWinFreeCredit } = props;
   const router = useRouter();
-  const { t } = useTranslation(spaceConfig.i18nNamespaces);
+  const { t, i18n } = useTranslation(spaceConfig.i18nNamespaces);
   const { spaceId } = useParams<{ spaceId: string }>();
+  const assignmentLabel = i18n.language.startsWith('zh') ? '分配给我的' : 'Assigned to me';
 
   const { data: space } = useQuery({
     queryKey: ReactQueryKeys.space(spaceId),
@@ -128,6 +130,17 @@ export const SpaceInnerSideBar = (props: {
                 </Button>
               </TemplateModal>
             </TemplateContext.Provider>
+          </li>
+          <li key="assigned-to-me">
+            <Button
+              variant="ghost"
+              size={'xs'}
+              className={cn('h-8 w-full justify-start text-sm font-normal')}
+              onClick={() => router.push('/space/assigned-to-me')}
+            >
+              <ListTodo className="size-4 shrink-0" />
+              <p className="truncate">{assignmentLabel}</p>
+            </Button>
           </li>
         </ul>
       </div>

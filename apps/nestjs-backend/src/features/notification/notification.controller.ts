@@ -1,9 +1,13 @@
 import { Body, Controller, Get, Param, Patch, Query } from '@nestjs/common';
-import type { INotificationUnreadCountVo, INotificationVo } from '@teable/openapi';
 import {
+  getWorkOrderAssignmentNotificationListQuerySchema,
+  type IGetWorkOrderAssignmentNotificationListQuery,
   getNotifyListQuerySchema,
-  IGetNotifyListQuery,
-  IUpdateNotifyStatusRo,
+  type IGetNotifyListQuery,
+  type INotificationUnreadCountVo,
+  type INotificationVo,
+  type IUpdateNotifyStatusRo,
+  type IWorkOrderAssignmentNotificationListVo,
   updateNotifyStatusRoSchema,
 } from '@teable/openapi';
 import { ClsService } from 'nestjs-cls';
@@ -24,6 +28,15 @@ export class NotificationController {
   ): Promise<INotificationVo> {
     const currentUserId = this.cls.get('user.id');
     return this.notificationService.getNotifyList(currentUserId, query);
+  }
+
+  @Get('/work-order-assignments')
+  async getWorkOrderAssignmentNotificationList(
+    @Query(new ZodValidationPipe(getWorkOrderAssignmentNotificationListQuerySchema))
+    query: IGetWorkOrderAssignmentNotificationListQuery
+  ): Promise<IWorkOrderAssignmentNotificationListVo> {
+    const currentUserId = this.cls.get('user.id');
+    return this.notificationService.getWorkOrderAssignmentNotificationList(currentUserId, query);
   }
 
   @Get('/unread-count')
