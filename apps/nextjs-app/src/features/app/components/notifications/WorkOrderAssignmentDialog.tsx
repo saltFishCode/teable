@@ -298,11 +298,13 @@ const WorkOrderAssignmentBody = ({
             </div>
 
             <div className="space-y-2">
-              <div className="text-sm font-medium text-foreground">工序备注</div>
+              <div className="text-sm font-medium text-foreground">
+                {remarkField?.name || '工序备注'}
+              </div>
               <Textarea
                 value={remark}
                 onChange={(event) => onRemarkChange(event.target.value)}
-                placeholder="填写本工序备注"
+                placeholder={remarkField?.name ? `填写${remarkField.name}` : '填写本工序备注'}
                 className="min-h-24"
                 disabled={detail.taskState === 'expired'}
               />
