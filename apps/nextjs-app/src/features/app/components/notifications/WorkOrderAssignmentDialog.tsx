@@ -176,6 +176,11 @@ const getCurrentRemark = (detail?: INotificationWorkOrderAssignmentVo) => {
   return field?.value == null ? '' : String(field.value);
 };
 
+const getAssignedStageLabel = (detail?: INotificationWorkOrderAssignmentVo) => {
+  const label = detail?.fieldName.replace(/人员$/, '').trim();
+  return label || detail?.process || '';
+};
+
 const StageFieldItem = ({ label, value }: { label: string; value: React.ReactNode }) => (
   <div className="grid grid-cols-[8rem_1fr] gap-x-2.5 py-1.5 text-xs leading-relaxed">
     <span className="text-right text-muted-foreground/80" title={label}>
@@ -327,7 +332,7 @@ export const WorkOrderAssignmentDialog = ({
 }: IWorkOrderAssignmentDialogProps) => {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90vh] w-[min(96vw,960px)] max-w-[960px] flex-col overflow-hidden p-0">
+      <DialogContent className="flex max-h-[90vh] w-[min(96vw,1280px)] max-w-[1280px] flex-col overflow-hidden p-0">
         <WorkOrderAssignmentPanel
           notificationId={notificationId}
           showCloseButton
@@ -408,7 +413,9 @@ export const WorkOrderAssignmentPanel = ({
     if (!detail) {
       return [];
     }
-    return [...detail.previousStages, detail.currentStage];
+    return detail.allStages?.length
+      ? detail.allStages
+      : [...detail.previousStages, detail.currentStage];
   }, [detail]);
   const selectedIndex = Math.max(
     0,
@@ -420,9 +427,14 @@ export const WorkOrderAssignmentPanel = ({
     selectedIndex >= 0 && selectedIndex < stageSections.length - 1
       ? stageSections[selectedIndex + 1]
       : undefined;
+  const assignedStageProcess = detail?.process;
+  const assignedStageText = detail
+    ? `${getAssignedStageLabel(detail)}${getWorkOrderAssignmentTaskStateLabel(detail.taskState)}`
+    : '';
   const isCurrentStage = selectedSection?.process === detail?.currentStage.process;
   const canSubmit =
     Boolean(detail) &&
+    isCurrentStage &&
     detail.taskState !== 'expired' &&
     (piecework.trim().length > 0 || remark.trim().length > 0 || attachments.length > 0) &&
     !submitMutation.isPending;
@@ -431,46 +443,93 @@ export const WorkOrderAssignmentPanel = ({
     <div className={cn('flex h-full min-h-0 flex-col overflow-hidden', className)}>
       <div className="shrink-0 border-b px-6 py-4">
         {notificationId ? (
-          <div className="flex items-start justify-between gap-4 pr-6">
-            <div className="space-y-1">
-              <div className="flex items-center gap-1.5">
-                {previousSection ? (
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    className="h-6 gap-0.5 px-1.5 text-xs text-muted-foreground hover:text-foreground"
-                    onClick={() => setSelectedStage(previousSection.process)}
-                  >
-                    <ChevronLeft className="size-3.5" />
-                    <span className="max-w-[80px] truncate">{previousSection.process}</span>
-                  </Button>
-                ) : null}
+          <div className="pr-6">
+            <div className="flex items-center gap-3">
+              <div className="flex shrink-0 items-center gap-1.5">
+                <div className="w-[84px]">
+                  {previousSection ? (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      className="h-6 gap-0.5 px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                      onClick={() => setSelectedStage(previousSection.process)}
+                    >
+                      <ChevronLeft className="size-3.5" />
+                      <span className="max-w-[56px] truncate">{previousSection.process}</span>
+                    </Button>
+                  ) : null}
+                </div>
                 <div className="text-lg font-semibold text-foreground">
                   {selectedSection
                     ? `${selectedSection.process}${isCurrentStage ? '作品提交' : '产物查看'}`
                     : '作品提交'}
                 </div>
-                {nextSection ? (
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    className="h-6 gap-0.5 px-1.5 text-xs text-muted-foreground hover:text-foreground"
-                    onClick={() => setSelectedStage(nextSection.process)}
-                  >
-                    <span className="max-w-[80px] truncate">{nextSection.process}</span>
-                    <ChevronRight className="size-3.5" />
-                  </Button>
-                ) : null}
+                <div className="flex w-[84px] justify-end">
+                  {nextSection ? (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      className="h-6 gap-0.5 px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                      onClick={() => setSelectedStage(nextSection.process)}
+                    >
+                      <span className="max-w-[56px] truncate">{nextSection.process}</span>
+                      <ChevronRight className="size-3.5" />
+                    </Button>
+                  ) : null}
+                </div>
               </div>
-              {detail && (
-                <div className="text-sm text-muted-foreground">分配字段：{detail.fieldName}</div>
+              {stageSections.length > 0 ? (
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-center gap-1 overflow-x-auto px-1 py-0.5">
+                    {stageSections.map((section) => {
+                      const isSelected = section.process === selectedSection?.process;
+                      const isAssigned = section.process === assignedStageProcess;
+                      return (
+                        <Button
+                          key={section.process}
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          className={cn(
+                            'relative h-7 rounded-full border px-3 text-xs transition-colors',
+                            isSelected
+                              ? 'border-transparent bg-foreground text-background hover:bg-foreground/90 hover:text-background'
+                              : 'border-transparent text-muted-foreground hover:border-border hover:bg-muted/50 hover:text-foreground',
+                            isAssigned &&
+                              !isSelected &&
+                              'border-primary/35 bg-primary/5 text-foreground',
+                            isAssigned && isSelected && 'ring-2 ring-primary/25'
+                          )}
+                          onClick={() => setSelectedStage(section.process)}
+                        >
+                          {/* {isAssigned ? (
+                            <span
+                              className={cn(
+                                'absolute right-1.5 top-1.5 size-1.5 rounded-full',
+                                isSelected ? 'bg-background/80' : 'bg-red-500'
+                              )}
+                            />
+                          ) : null} */}
+                          {section.process}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex-1" />
               )}
+              {detail ? (
+                <Button
+                  variant={getWorkOrderAssignmentTaskStateVariant(detail.taskState)}
+                  size="xs"
+                  className="h-7 shrink-0 rounded-full px-3 text-xs shadow-none"
+                  onClick={() => assignedStageProcess && setSelectedStage(assignedStageProcess)}
+                >
+                  {assignedStageText}
+                </Button>
+              ) : null}
             </div>
-            {detail && (
-              <Badge variant={getWorkOrderAssignmentTaskStateVariant(detail.taskState)}>
-                {getWorkOrderAssignmentTaskStateLabel(detail.taskState)}
-              </Badge>
-            )}
           </div>
         ) : (
           <div className="text-lg font-semibold text-foreground">分配给我的</div>

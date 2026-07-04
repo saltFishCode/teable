@@ -50,6 +50,7 @@ export const notificationWorkOrderAssignmentVoSchema = z.object({
   shotNo: z.string().optional(),
   currentStage: workOrderAssignmentSectionSchema,
   previousStages: z.array(workOrderAssignmentSectionSchema),
+  allStages: z.array(workOrderAssignmentSectionSchema),
   existingArtifacts: attachmentCellValueSchema,
 });
 export type INotificationWorkOrderAssignmentVo = z.infer<

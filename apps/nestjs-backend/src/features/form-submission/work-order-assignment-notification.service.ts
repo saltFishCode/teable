@@ -73,6 +73,7 @@ type IResolvedAssignment = {
   stage: IWorkOrderStage;
   currentStage: IAssignmentSection;
   previousStages: IAssignmentSection[];
+  allStages: IAssignmentSection[];
   existingArtifacts: IAttachmentCellValue;
   assigner: {
     id: string;
@@ -199,11 +200,16 @@ export class WorkOrderAssignmentNotificationService {
       });
     }
 
-    const currentStage = this.buildAssignmentSection(stage, fields, record.fields, stage);
-    const previousStages = WORK_ORDER_STAGES.slice(
+    const allStages = WORK_ORDER_STAGES.map((item) =>
+      this.buildAssignmentSection(item, fields, record.fields, stage)
+    );
+    const currentStage =
+      allStages.find((item) => item.process === stage.stageName) ??
+      this.buildAssignmentSection(stage, fields, record.fields, stage);
+    const previousStages = allStages.slice(
       0,
       WORK_ORDER_STAGES.findIndex((item) => item.stageName === stage.stageName)
-    ).map((item) => this.buildAssignmentSection(item, fields, record.fields, stage));
+    );
 
     return {
       notification,
@@ -221,6 +227,7 @@ export class WorkOrderAssignmentNotificationService {
       stage,
       currentStage,
       previousStages,
+      allStages,
       existingArtifacts: this.getAttachmentValue(record.fields[stage.artifactFieldName]),
       assigner: assigner
         ? {
@@ -459,6 +466,7 @@ export class WorkOrderAssignmentNotificationService {
       shotNo: shotNo || undefined,
       currentStage: resolved.currentStage,
       previousStages: resolved.previousStages,
+      allStages: resolved.allStages,
       existingArtifacts: resolved.existingArtifacts,
     };
   }
