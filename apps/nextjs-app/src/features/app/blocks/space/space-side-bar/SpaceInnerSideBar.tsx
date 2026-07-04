@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { getUniqName, hasPermission } from '@teable/core';
 import { Plus, Settings, Trash2, LayoutTemplate } from '@teable/icons';
-import { createBase, getSpaceById } from '@teable/openapi';
+import { createBase, getSpaceById, getWorkOrderAssignmentNotificationList } from '@teable/openapi';
 import { ReactQueryKeys } from '@teable/sdk/config';
 import { cn } from '@teable/ui-lib/shadcn';
 import { Button } from '@teable/ui-lib/shadcn/ui/button';
@@ -38,6 +38,11 @@ export const SpaceInnerSideBar = (props: {
     queryKey: ReactQueryKeys.space(spaceId),
     queryFn: ({ queryKey }) => getSpaceById(queryKey[1]).then((res) => res.data),
     enabled: !!spaceId,
+  });
+  const { data: assignmentMeta } = useQuery({
+    queryKey: ['notification-work-order-assignment-list', 'sidebar-count'],
+    queryFn: () =>
+      getWorkOrderAssignmentNotificationList({ cursor: undefined }).then((res) => res.data),
   });
 
   const allBases = useBaseList();
@@ -140,6 +145,12 @@ export const SpaceInnerSideBar = (props: {
             >
               <ListTodo className="size-4 shrink-0" />
               <p className="truncate">{assignmentLabel}</p>
+              <div className="grow basis-0" />
+              {assignmentMeta?.pendingCount ? (
+                <span className="min-w-6 rounded-full bg-red-500/80 px-2 py-0.5 text-center text-xs font-medium leading-none text-white">
+                  {assignmentMeta.pendingCount}
+                </span>
+              ) : null}
             </Button>
           </li>
         </ul>

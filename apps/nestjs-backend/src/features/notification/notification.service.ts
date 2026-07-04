@@ -74,6 +74,7 @@ type IWorkOrderAssignmentContext = {
 
 const workOrderAssignmentKind = 'workOrderAssignment';
 const workOrderAssignmentContextMatcher = `"kind":"${workOrderAssignmentKind}"`;
+const workOrderAssignmentPendingStateMatcher = '"taskState":"pending"';
 
 @Injectable()
 export class NotificationService {
@@ -556,11 +557,30 @@ export class NotificationService {
         contains: workOrderAssignmentContextMatcher,
       },
     };
-    const { records, nextCursor } = await this.getNotificationRecords(where, query.cursor);
+    const pendingWhere: Prisma.NotificationWhereInput = {
+      toUserId: userId,
+      AND: [
+        {
+          messageI18n: {
+            contains: workOrderAssignmentContextMatcher,
+          },
+        },
+        {
+          messageI18n: {
+            contains: workOrderAssignmentPendingStateMatcher,
+          },
+        },
+      ],
+    };
+    const [{ records, nextCursor }, pendingCount] = await Promise.all([
+      this.getNotificationRecords(where, query.cursor),
+      this.prismaService.notification.count({ where: pendingWhere }),
+    ]);
 
     return {
       notifications: await this.getNotificationListVos(records),
       nextCursor,
+      pendingCount,
     };
   }
 

@@ -1,4 +1,6 @@
+import { useQuery } from '@tanstack/react-query';
 import { Database, Home, Trash2, ShieldUser } from '@teable/icons';
+import { getWorkOrderAssignmentNotificationList } from '@teable/openapi';
 import { useSession } from '@teable/sdk/hooks';
 import { cn } from '@teable/ui-lib/shadcn';
 import { Button } from '@teable/ui-lib/shadcn/ui/button';
@@ -17,6 +19,11 @@ export const SpaceSideBar = (props: { isAdmin?: boolean | null }) => {
   const { user } = useSession();
   const organization = user?.organization;
   const assignmentLabel = i18n.language.startsWith('zh') ? '分配给我的' : 'Assigned to me';
+  const { data: assignmentMeta } = useQuery({
+    queryKey: ['notification-work-order-assignment-list', 'sidebar-count'],
+    queryFn: () =>
+      getWorkOrderAssignmentNotificationList({ cursor: undefined }).then((res) => res.data),
+  });
 
   const pageRoutes: {
     href: string;
@@ -63,6 +70,7 @@ export const SpaceSideBar = (props: { isAdmin?: boolean | null }) => {
         <ul>
           {pageRoutes.map(({ href, text, Icon, hidden }) => {
             if (hidden) return null;
+            const isAssignedToMe = href === '/space/assigned-to-me';
             return (
               <li key={href}>
                 <Button
@@ -78,6 +86,11 @@ export const SpaceSideBar = (props: { isAdmin?: boolean | null }) => {
                     <Icon className="size-4 shrink-0" />
                     <p className="truncate">{text}</p>
                     <div className="grow basis-0"></div>
+                    {isAssignedToMe && assignmentMeta?.pendingCount ? (
+                      <span className="min-w-6 rounded-full bg-red-500/80 px-2 py-0.5 text-center text-xs font-medium leading-none text-white">
+                        {assignmentMeta.pendingCount}
+                      </span>
+                    ) : null}
                   </Link>
                 </Button>
               </li>

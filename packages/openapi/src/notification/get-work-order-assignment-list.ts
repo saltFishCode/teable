@@ -17,6 +17,7 @@ export type IGetWorkOrderAssignmentNotificationListQuery = z.infer<
 export const workOrderAssignmentNotificationListVoSchema = z.object({
   notifications: notificationListVoSchema,
   nextCursor: z.string().nullish(),
+  pendingCount: z.number().int().nonnegative(),
 });
 
 export type IWorkOrderAssignmentNotificationListVo = z.infer<
