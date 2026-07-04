@@ -30,6 +30,7 @@ const submitRoSchema = z.object({
   project: z.string().optional(),
   dispatchDate: z.string().optional(),
   process: z.string().trim().min(1),
+  remark: z.string().optional(),
   piecework: z.number().nonnegative().optional(),
   attachments: attachmentCellValueRoSchema.optional(),
 });
@@ -88,6 +89,7 @@ export class FormSubmissionController {
       project: ro.project,
       dispatchDate: ro.dispatchDate,
       process: ro.process,
+      remark: ro.remark,
       piecework: ro.piecework,
       attachments: ro.attachments,
     });

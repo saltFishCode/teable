@@ -24,7 +24,7 @@ import {
   FilePreviewProvider,
   isImage,
 } from '@teable/ui-lib';
-import { Input } from '@teable/ui-lib/shadcn';
+import { Input, Textarea } from '@teable/ui-lib/shadcn';
 import { toast } from '@teable/ui-lib/shadcn/ui/sonner';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -74,7 +74,8 @@ const AttachmentPreviewList = ({ value }: { value: unknown }) => {
   return (
     <div className="flex flex-wrap gap-2">
       {attachments.map((attachment) => {
-        const { id, name, mimetype, size, presignedUrl, lgThumbnailUrl, smThumbnailUrl } = attachment;
+        const { id, name, mimetype, size, presignedUrl, lgThumbnailUrl, smThumbnailUrl } =
+          attachment;
         const thumbSrc = lgThumbnailUrl || smThumbnailUrl;
         const hasImageThumb = thumbSrc || isImage(mimetype);
         const src = presignedUrl || '';
@@ -90,11 +91,7 @@ const AttachmentPreviewList = ({ value }: { value: unknown }) => {
           >
             <div className="relative flex h-[80px] items-center justify-center overflow-hidden bg-muted/30">
               {hasImageThumb ? (
-                <img
-                  className="size-full object-cover"
-                  src={thumbSrc || src}
-                  alt={name}
-                />
+                <img className="size-full object-cover" src={thumbSrc || src} alt={name} />
               ) : (
                 <span className="text-2xl text-muted-foreground/50">
                   {mimetype.split('/').pop()?.toUpperCase().slice(0, 4) || 'FILE'}
@@ -102,7 +99,9 @@ const AttachmentPreviewList = ({ value }: { value: unknown }) => {
               )}
             </div>
             <div className="flex flex-col gap-0.5 px-2 py-1.5">
-              <div className="truncate text-xs font-medium" title={name}>{name}</div>
+              <div className="truncate text-xs font-medium" title={name}>
+                {name}
+              </div>
               <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
                 <span>{mimetype || '附件'}</span>
                 {size != null && <span>{formatFileSize(size)}</span>}
@@ -166,9 +165,16 @@ const getCurrentPiecework = (detail?: INotificationWorkOrderAssignmentVo) => {
   return field?.value == null ? '' : String(field.value);
 };
 
+const getCurrentRemark = (detail?: INotificationWorkOrderAssignmentVo) => {
+  const field = detail?.currentStage.fields.find((item) => item.name.endsWith('备注'));
+  return field?.value == null ? '' : String(field.value);
+};
+
 const StageFieldItem = ({ label, value }: { label: string; value: React.ReactNode }) => (
   <div className="grid grid-cols-[8rem_1fr] gap-x-2.5 py-1.5 text-xs leading-relaxed">
-    <span className="text-right text-muted-foreground/80" title={label}>{label}：</span>
+    <span className="text-right text-muted-foreground/80" title={label}>
+      {label}：
+    </span>
     <span className="min-w-0 break-words">{value}</span>
   </div>
 );
@@ -197,28 +203,36 @@ const getStageArtifactField = (section?: IWorkOrderAssignmentSection) =>
 const getStagePieceworkField = (section?: IWorkOrderAssignmentSection) =>
   section?.fields.find((field) => field.name.endsWith('个人计件'));
 
+const getStageRemarkField = (section?: IWorkOrderAssignmentSection) =>
+  section?.fields.find((field) => field.name.endsWith('备注'));
+
 const WorkOrderAssignmentBody = ({
   detail,
   dayjs,
   piecework,
+  remark,
   attachments,
   attachmentManager,
   selectedSection,
   onPieceworkChange,
+  onRemarkChange,
   onAttachmentsChange,
 }: {
   detail: INotificationWorkOrderAssignmentVo;
   dayjs: ReturnType<typeof useLanDayjs>;
   piecework: string;
+  remark: string;
   attachments: IAttachmentCellValue;
   attachmentManager: AttachmentManager;
   selectedSection?: IWorkOrderAssignmentSection;
   onPieceworkChange: (value: string) => void;
+  onRemarkChange: (value: string) => void;
   onAttachmentsChange: (value: IAttachmentCellValue) => void;
 }) => {
   const isCurrentStage = selectedSection?.process === detail.currentStage.process;
   const artifactField = getStageArtifactField(selectedSection);
   const pieceworkField = getStagePieceworkField(selectedSection);
+  const remarkField = getStageRemarkField(selectedSection);
   const artifactValue = isCurrentStage ? detail.existingArtifacts : artifactField?.value;
   const otherFields =
     selectedSection?.fields.filter((field) => {
@@ -230,12 +244,16 @@ const WorkOrderAssignmentBody = ({
         return false;
       }
 
+      if (isCurrentStage && remarkField && field.name === remarkField.name) {
+        return false;
+      }
+
       return true;
     }) ?? [];
 
   return (
     <FilePreviewProvider>
-    <div className="space-y-4">
+      <div className="space-y-4">
         <div className="space-y-2">
           <div className="text-sm font-medium text-foreground">
             {isCurrentStage ? '已有产物' : '产物'}
@@ -261,8 +279,20 @@ const WorkOrderAssignmentBody = ({
               <Input
                 type="number"
                 min={0}
+                step="0.1"
                 value={piecework}
                 onChange={(event) => onPieceworkChange(event.target.value)}
+                disabled={detail.taskState === 'expired'}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-sm font-medium text-foreground">工序备注</div>
+              <Textarea
+                value={remark}
+                onChange={(event) => onRemarkChange(event.target.value)}
+                placeholder="填写本工序备注"
+                className="min-h-24"
                 disabled={detail.taskState === 'expired'}
               />
             </div>
@@ -273,13 +303,13 @@ const WorkOrderAssignmentBody = ({
           </>
         ) : null}
 
-      {otherFields.length ? (
-        <StageFieldsCard
-          section={{ ...(selectedSection as IWorkOrderAssignmentSection), fields: otherFields }}
-          dayjs={dayjs}
-        />
-      ) : null}
-    </div>
+        {otherFields.length ? (
+          <StageFieldsCard
+            section={{ ...(selectedSection as IWorkOrderAssignmentSection), fields: otherFields }}
+            dayjs={dayjs}
+          />
+        ) : null}
+      </div>
     </FilePreviewProvider>
   );
 };
@@ -293,6 +323,7 @@ export const WorkOrderAssignmentDialog = ({
   const queryClient = useQueryClient();
   const attachmentManager = useMemo(() => new AttachmentManager(2), []);
   const [piecework, setPiecework] = useState('');
+  const [remark, setRemark] = useState('');
   const [attachments, setAttachments] = useState<IAttachmentCellValue>([]);
   const [selectedStage, setSelectedStage] = useState<string>();
 
@@ -305,12 +336,14 @@ export const WorkOrderAssignmentDialog = ({
   useEffect(() => {
     if (!open) {
       setPiecework('');
+      setRemark('');
       setAttachments([]);
       setSelectedStage(undefined);
       return;
     }
 
     setPiecework(getCurrentPiecework(detailQuery.data));
+    setRemark(getCurrentRemark(detailQuery.data));
     setAttachments([]);
     setSelectedStage(detailQuery.data?.currentStage.process);
   }, [detailQuery.data, open]);
@@ -320,6 +353,7 @@ export const WorkOrderAssignmentDialog = ({
       submitNotificationWorkOrderAssignment({
         notificationId: notificationId!,
         submitNotificationWorkOrderAssignmentRo: {
+          remark,
           piecework: piecework === '' ? undefined : Number(piecework),
           attachments,
         },
@@ -331,6 +365,7 @@ export const WorkOrderAssignmentDialog = ({
         queryClient.invalidateQueries({ queryKey: ReactQueryKeys.notifyUnreadCount() }),
       ]);
       setPiecework(getCurrentPiecework(data));
+      setRemark(getCurrentRemark(data));
       setAttachments([]);
       setSelectedStage(data.currentStage.process);
       toast.success('提交成功');
@@ -360,7 +395,7 @@ export const WorkOrderAssignmentDialog = ({
   const canSubmit =
     Boolean(detail) &&
     detail.taskState !== 'expired' &&
-    piecework.trim().length > 0 &&
+    (piecework.trim().length > 0 || remark.trim().length > 0 || attachments.length > 0) &&
     !submitMutation.isPending;
 
   return (
@@ -430,10 +465,12 @@ export const WorkOrderAssignmentDialog = ({
               detail={detail}
               dayjs={dayjs}
               piecework={piecework}
+              remark={remark}
               attachments={attachments}
               attachmentManager={attachmentManager}
               selectedSection={selectedSection}
               onPieceworkChange={setPiecework}
+              onRemarkChange={setRemark}
               onAttachmentsChange={setAttachments}
             />
           )}

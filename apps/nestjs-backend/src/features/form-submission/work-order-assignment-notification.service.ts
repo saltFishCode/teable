@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import {
   FieldKeyType,
-  FieldType,
   HttpErrorCode,
   type IAttachmentCellValue,
   type IAttachmentCellValueRo,
+  type FieldType,
   type IFieldVo,
   type IUserCellValue,
 } from '@teable/core';
@@ -124,6 +124,12 @@ export class WorkOrderAssignmentNotificationService {
       [resolved.stage.dueFieldName]: now,
       [resolved.stage.productionStatusFieldName]: workOrderSubmittedStatus,
     };
+    if (
+      submitRo.remark !== undefined &&
+      resolved.currentStage.fields.some((field) => field.name === resolved.stage.remarkFieldName)
+    ) {
+      stageValues[resolved.stage.remarkFieldName] = submitRo.remark;
+    }
 
     await this.recordOpenApiService.updateRecord(
       resolved.context.tableId,

@@ -9,6 +9,7 @@ export const SUBMIT_NOTIFICATION_WORK_ORDER_ASSIGNMENT =
   '/notifications/{notificationId}/work-order-assignment/submit';
 
 export const submitNotificationWorkOrderAssignmentRoSchema = z.object({
+  remark: z.string().optional(),
   piecework: z.number().finite().optional(),
   attachments: attachmentCellValueRoSchema.optional(),
 });

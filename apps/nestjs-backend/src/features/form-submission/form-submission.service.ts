@@ -39,6 +39,8 @@ export interface IWorkOrderStageStatus {
   persons: string[];
   // 是否存在「该工序人员为空」的行（有则提交走行更新，无则行新增）
   hasEmptySlot: boolean;
+  // 当前可更新空位上的备注，供前端回填后修改。
+  remark: string;
 }
 
 export interface IWorkOrderLookupResult {
@@ -59,6 +61,7 @@ export interface IWorkOrderSubmitRo {
   project?: string;
   dispatchDate?: string;
   process: string;
+  remark?: string;
   piecework?: number;
   attachments?: IAttachmentCellValueRo;
 }
@@ -292,10 +295,15 @@ export class FormSubmissionService {
       const persons = matches
         .map((record) => this.toText(record.fields[stage.personFieldName]))
         .filter((person) => person.length > 0);
-      const hasEmptySlot = matches.some(
+      const emptySlot = matches.find(
         (record) => !this.toText(record.fields[stage.personFieldName])
       );
-      stageStatus[stage.stageName] = { persons, hasEmptySlot };
+      const hasEmptySlot = Boolean(emptySlot);
+      stageStatus[stage.stageName] = {
+        persons,
+        hasEmptySlot,
+        remark: emptySlot ? this.toText(emptySlot.fields[stage.remarkFieldName]) : '',
+      };
     }
 
     return {
@@ -345,6 +353,9 @@ export class FormSubmissionService {
       [stage.dueFieldName]: new Date().toISOString(),
       [stage.artifactFieldName]: ro.attachments ?? [],
     };
+    if (ro.remark !== undefined && fieldNames.has(stage.remarkFieldName)) {
+      stageValues[stage.remarkFieldName] = ro.remark;
+    }
 
     // 行更新：优先选「该工序人员为空」的行（避免覆盖已填的人）。
     const emptySlot = matches.find((record) => !this.toText(record.fields[stage.personFieldName]));

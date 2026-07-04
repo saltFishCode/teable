@@ -21,11 +21,12 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Textarea,
 } from '@teable/ui-lib/shadcn';
 import { toast } from '@teable/ui-lib/shadcn/ui/sonner';
 import { useEffect, useMemo, useState } from 'react';
-import { SINGLE_TABLE_TEMPLATE_FOLDER_NAME } from '@/features/app/blocks/base/base-side-bar/singleTableTemplate';
 import { TemplateTablePicker, type ITemplateTableItem } from './TemplateTablePicker';
+import { SINGLE_TABLE_TEMPLATE_FOLDER_NAME } from '@/features/app/blocks/base/base-side-bar/singleTableTemplate';
 
 interface IFormSubmitDialogProps {
   open: boolean;
@@ -48,7 +49,7 @@ interface IWorkOrderLookupResult {
     project: string;
     dispatchDate: string;
   };
-  stageStatus?: Record<string, { persons: string[]; hasEmptySlot: boolean }>;
+  stageStatus?: Record<string, { persons: string[]; hasEmptySlot: boolean; remark: string }>;
 }
 
 interface IWorkOrderSubmitResult {
@@ -153,6 +154,7 @@ export const FormSubmitDialog: React.FC<IFormSubmitDialogProps> = ({ open, onOpe
   const [dispatchDate, setDispatchDate] = useState('');
   const [shotNo, setShotNo] = useState('');
   const [process, setProcess] = useState('');
+  const [remark, setRemark] = useState('');
   const [piecework, setPiecework] = useState('');
   const [attachments, setAttachments] = useState<IAttachmentCellValue>([]);
 
@@ -169,6 +171,7 @@ export const FormSubmitDialog: React.FC<IFormSubmitDialogProps> = ({ open, onOpe
 
   const resetStageInputs = () => {
     setProcess('');
+    setRemark('');
     setPiecework('');
     setAttachments([]);
   };
@@ -217,6 +220,10 @@ export const FormSubmitDialog: React.FC<IFormSubmitDialogProps> = ({ open, onOpe
     process
   );
 
+  useEffect(() => {
+    setRemark(stageStatus?.remark ?? '');
+  }, [process, stageStatus?.remark]);
+
   const initMutation = useMutation({
     mutationFn: () =>
       axios
@@ -246,6 +253,7 @@ export const FormSubmitDialog: React.FC<IFormSubmitDialogProps> = ({ open, onOpe
           project: project || undefined,
           dispatchDate: dispatchDate || undefined,
           process,
+          remark,
           piecework: piecework ? Number(piecework) : undefined,
           attachments,
         })
@@ -406,6 +414,7 @@ export const FormSubmitDialog: React.FC<IFormSubmitDialogProps> = ({ open, onOpe
                 value={process}
                 onValueChange={(value) => {
                   setProcess(value);
+                  setRemark('');
                   setPiecework('');
                   setAttachments([]);
                 }}
@@ -441,10 +450,20 @@ export const FormSubmitDialog: React.FC<IFormSubmitDialogProps> = ({ open, onOpe
                 )}
               </div>
               <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">工序备注</Label>
+                <Textarea
+                  value={remark}
+                  onChange={(e) => setRemark(e.target.value)}
+                  placeholder="填写本工序备注"
+                  className="min-h-24 bg-background"
+                />
+              </div>
+              <div className="space-y-1.5">
                 <Label className="text-xs text-muted-foreground">个人计件（数量）</Label>
                 <Input
                   type="number"
                   min={0}
+                  step="0.1"
                   value={piecework}
                   onChange={(e) => setPiecework(e.target.value)}
                   placeholder="本工序完成数量"

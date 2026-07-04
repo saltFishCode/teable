@@ -32,6 +32,8 @@ export interface IWorkOrderStage {
   personFieldName: string;
   // {工序}个人计件（人员填写的数量）
   pieceworkFieldName: string;
+  // {工序}备注（人员可填写/修改）
+  remarkFieldName: string;
   // {工序}纳期（自动填当前时间；属「初始化模板列」新建的列）
   dueFieldName: string;
   // {工序}产物（人员上传的附件；属「初始化模板列」新建的列）
@@ -48,6 +50,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
     stageName: '一原',
     personFieldName: '一原人员',
     pieceworkFieldName: '一原个人计件',
+    remarkFieldName: '一原备注',
     dueFieldName: '一原纳期',
     artifactFieldName: '一原产物',
     productionStatusFieldName: '一原制作状态',
@@ -68,6 +71,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
     stageName: '一原作监',
     personFieldName: '一原作监人员',
     pieceworkFieldName: '一原作监个人计件',
+    remarkFieldName: '一原作监备注',
     dueFieldName: '一原作监纳期',
     artifactFieldName: '一原作监产物',
     productionStatusFieldName: '一原作监制作状态',
@@ -87,6 +91,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
     stageName: '二原',
     personFieldName: '二原人员',
     pieceworkFieldName: '二原个人计件',
+    remarkFieldName: '二原备注',
     dueFieldName: '二原纳期',
     artifactFieldName: '二原产物',
     productionStatusFieldName: '二原制作状态',
@@ -106,6 +111,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
     stageName: '二原作监',
     personFieldName: '二原作监人员',
     pieceworkFieldName: '二原作监个人计件',
+    remarkFieldName: '二原作监备注',
     dueFieldName: '二原作监纳期',
     artifactFieldName: '二原作监产物',
     productionStatusFieldName: '二原作监制作状态',
@@ -125,6 +131,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
     stageName: '动画',
     personFieldName: '动画人员',
     pieceworkFieldName: '动画个人计件',
+    remarkFieldName: '动画备注',
     dueFieldName: '动画纳期',
     artifactFieldName: '动画产物',
     productionStatusFieldName: '动画制作状态',
@@ -144,6 +151,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
     stageName: '动检',
     personFieldName: '动检人员',
     pieceworkFieldName: '动检个人计件',
+    remarkFieldName: '动检备注',
     dueFieldName: '动检纳期',
     artifactFieldName: '动检产物',
     productionStatusFieldName: '动检制作状态',
@@ -151,6 +159,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
       '动检纳期',
       '动检张数',
       '动检人员',
+      '动检备注',
       '动检个人计件',
       '动检产物',
       '动检制作状态',
@@ -161,6 +170,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
     stageName: '上色',
     personFieldName: '上色人员',
     pieceworkFieldName: '上色个人计件',
+    remarkFieldName: '上色备注',
     dueFieldName: '上色纳期',
     artifactFieldName: '上色产物',
     productionStatusFieldName: '上色制作状态',
@@ -180,6 +190,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
     stageName: '色检',
     personFieldName: '色检人员',
     pieceworkFieldName: '色检个人计件',
+    remarkFieldName: '色检备注',
     dueFieldName: '色检纳期',
     artifactFieldName: '色检产物',
     productionStatusFieldName: '色检制作状态',
@@ -187,6 +198,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
       '色检纳期',
       '色检张数',
       '色检人员',
+      '色检备注',
       '色检个人计件',
       '色检产物',
       '色检制作状态',
