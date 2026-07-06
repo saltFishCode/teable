@@ -17,7 +17,8 @@ import {
   updateViewOptions,
 } from '@teable/openapi';
 import { LocalStorageKeys, ReactQueryKeys } from '@teable/sdk/config';
-import { useBase, useBaseId, useBasePermission, useTables } from '@teable/sdk/hooks';
+import { BaseContext } from '@teable/sdk/context';
+import { useBaseId, useBasePermission, useTables } from '@teable/sdk/hooks';
 import { useConfirm } from '@teable/ui-lib/base/dialog/confirm-modal';
 import {
   AssistiveTreeDescription,
@@ -53,7 +54,7 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'next-i18next';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useClickAway, useLocalStorage } from 'react-use';
 import { Emoji } from '@/features/app/components/emoji/Emoji';
@@ -223,7 +224,9 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
         deleteTemplateHint: 'Delete template',
       };
   const baseId = useBaseId() as string;
-  const base = useBase();
+  // 空间页 BaseList 复用本组件时没有 BaseContext,base 可能为 undefined——不能用 useBase() 的非空断言。
+  const { base } = useContext(BaseContext);
+  const spaceId = base?.spaceId;
   const router = useRouter();
   const baseResource = useBaseResource();
   const { highlightedTableId } = useGridSearchStore();
@@ -550,11 +553,11 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
   const shouldAutoAddDefaultTemplate = Array.isArray(autoAddDefaultTemplateQuery)
     ? autoAddDefaultTemplateQuery.includes('1') || autoAddDefaultTemplateQuery.includes('true')
     : autoAddDefaultTemplateQuery === '1' || autoAddDefaultTemplateQuery === 'true';
-  // 清算空间的默认模板换成「价目表」(issue #113),按空间名前缀分流;仅 auto-add 时才取空间信息。
+  // 清算空间的默认模板换成「价目表」(issue #113),按空间名前缀分流;仅 auto-add 且有 base 上下文时才取空间信息。
   const { data: templateSpace } = useQuery({
-    queryKey: ReactQueryKeys.space(base.spaceId),
-    queryFn: () => getSpaceById(base.spaceId).then((res) => res.data),
-    enabled: shouldAutoAddDefaultTemplate,
+    queryKey: ReactQueryKeys.space(spaceId ?? ''),
+    queryFn: () => getSpaceById(spaceId as string).then((res) => res.data),
+    enabled: shouldAutoAddDefaultTemplate && Boolean(spaceId),
   });
   const hasDefaultPriceListTable = useMemo(
     () => tables.some((table) => table.name === DEFAULT_PRICE_LIST_TABLE_NAME),
