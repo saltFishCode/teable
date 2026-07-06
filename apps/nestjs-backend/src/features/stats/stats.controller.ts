@@ -32,8 +32,14 @@ const generateInternalMonthlyOutputRoSchema = z.object({
   dateTo: z.string().trim().min(1).optional(),
 });
 
+// 请款表在通用生成参数上多一个可选「价目表」定位(issue #113):传了则生成时自动查价填单价。
+const generateProductionBillingRoSchema = generateInternalMonthlyOutputRoSchema.extend({
+  priceTable: monthlyOutputSourceTableSchema.optional(),
+});
+
 type IValidateMonthlyOutputSourcesRo = z.infer<typeof validateMonthlyOutputSourcesRoSchema>;
 type IGenerateInternalMonthlyOutputRo = z.infer<typeof generateInternalMonthlyOutputRoSchema>;
+type IGenerateProductionBillingRo = z.infer<typeof generateProductionBillingRoSchema>;
 
 @Controller('api/stats')
 @UseGuards(PermissionGuard)
@@ -94,8 +100,8 @@ export class StatsController {
   @TokenAccess()
   async generateProductionBilling(
     @Param('baseId') baseId: string,
-    @Body(new ZodValidationPipe(generateInternalMonthlyOutputRoSchema))
-    generateRo: IGenerateInternalMonthlyOutputRo
+    @Body(new ZodValidationPipe(generateProductionBillingRoSchema))
+    generateRo: IGenerateProductionBillingRo
   ): Promise<IProductionBillingSummary> {
     return this.statsService.generateProductionBilling(baseId, generateRo);
   }

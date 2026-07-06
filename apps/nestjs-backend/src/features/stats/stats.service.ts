@@ -43,6 +43,7 @@ import {
   OUTSOURCE_TEMPLATE_SHOT_NO_FIELD_NAME,
   OUTSOURCE_TEMPLATE_VOUCHER_FIELD_NAME,
 } from './outsource-monthly-list-schema';
+import { buildPriceBook, lookupPrices, PRICE_LIST_REQUIRED_FIELD_NAMES } from './price-list-schema';
 import {
   buildProductionBillingBaseFields,
   buildProductionBillingTotalFormulaFieldRo,
@@ -99,6 +100,10 @@ export interface IProductionBillingSummary {
   selectedTableCount: number;
   generatedRowCount: number;
   sourceRecordCount: number;
+  // 查价匹配统计(issue #113):未传价目表时全为 0。
+  priceMatchedByShot: number;
+  priceMatchedByProject: number;
+  priceUnmatched: number;
 }
 
 export interface IOutsourceMonthlyListSummary {
@@ -130,6 +135,8 @@ interface IProductionBillingRow {
   episode: string;
   category: string;
   counts: Record<string, number>;
+  // 查价结果(issue #113):按 stage.priceFieldName 存;整体缺席或缺某列 = 该单价格留空。
+  prices?: Record<string, number>;
   remark: string;
 }
 
@@ -403,6 +410,7 @@ export class StatsService {
       dateFieldName?: string;
       dateFrom?: string;
       dateTo?: string;
+      priceTable?: IMonthlyOutputSourceTableRo;
     }
   ): Promise<IProductionBillingSummary> {
     const resolvedSources = await this.resolveInternalMonthlyOutputSources(
@@ -445,6 +453,11 @@ export class StatsService {
       dateFilter
     );
 
+    // 查价(issue #113):传了价目表则按 镜头号 → 项目名 优先级把 6 个单价填到行上,查不到留空。
+    const priceStats = input.priceTable
+      ? await this.applyProductionBillingPrices(rows, input.priceTable)
+      : { priceMatchedByShot: 0, priceMatchedByProject: 0, priceUnmatched: 0 };
+
     // 「始终新建」：直接建一张新请款表。合计金额是公式列、要引用各工序数量/单价列 id，先建基础列再补公式列。
     const targetTable = await this.tableOpenApiService.createTable(baseId, {
       name: input.targetTableName,
@@ -474,6 +487,7 @@ export class StatsService {
       selectedTableCount: resolvedSources.length,
       generatedRowCount: rows.length,
       sourceRecordCount,
+      ...priceStats,
     };
   }
 
@@ -899,6 +913,52 @@ export class StatsService {
     return { rows, sourceRecordCount };
   }
 
+  // 读价目表并给请款行填单价(issue #113)。缺必需列直接报错,避免静默生成全空单价;
+  // 查价优先级与列级不回退的口径见 price-list-schema.ts。
+  private async applyProductionBillingPrices(
+    rows: IProductionBillingRow[],
+    priceTable: IMonthlyOutputSourceTableRo
+  ): Promise<{
+    priceMatchedByShot: number;
+    priceMatchedByProject: number;
+    priceUnmatched: number;
+  }> {
+    const priceFields = await this.fieldOpenApiService.getFields(priceTable.tableId, {
+      filterHidden: false,
+    });
+    const priceFieldNames = new Set(priceFields.map((field) => field.name));
+    const missingFields = PRICE_LIST_REQUIRED_FIELD_NAMES.filter(
+      (name) => !priceFieldNames.has(name)
+    );
+    if (missingFields.length > 0) {
+      throw new CustomHttpException(
+        `价目表缺少字段：${missingFields.join('、')}`,
+        HttpErrorCode.VALIDATION_ERROR
+      );
+    }
+
+    const priceRecords = await this.readAllRecords(priceTable.tableId);
+    const priceBook = buildPriceBook(priceRecords);
+
+    let priceMatchedByShot = 0;
+    let priceMatchedByProject = 0;
+    let priceUnmatched = 0;
+    for (const row of rows) {
+      const result = lookupPrices(priceBook, row.shotNo, row.project);
+      if (result.source === 'shot') {
+        row.prices = result.prices;
+        priceMatchedByShot += 1;
+      } else if (result.source === 'project') {
+        row.prices = result.prices;
+        priceMatchedByProject += 1;
+      } else {
+        priceUnmatched += 1;
+      }
+    }
+
+    return { priceMatchedByShot, priceMatchedByProject, priceUnmatched };
+  }
+
   // 集数从镜头号解析：取第 2 个「_」分隔段(如 DWs3_10_D002 → 10)；解析不出留空兜底。
   private parseEpisodeFromShotNo(shotNo: string): string {
     const segments = shotNo.split('_');
@@ -989,6 +1049,11 @@ export class StatsService {
     };
     for (const stage of PRODUCTION_BILLING_STAGES) {
       fields[stage.countFieldName] = row.counts[stage.countFieldName] ?? 0;
+      // 查到价才写;未匹配的行/列不写键,单价格保持留空可人工补填(typecast:false 写入数字)。
+      const price = row.prices?.[stage.priceFieldName];
+      if (price !== undefined) {
+        fields[stage.priceFieldName] = price;
+      }
     }
     return fields;
   }

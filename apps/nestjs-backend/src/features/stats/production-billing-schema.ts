@@ -54,6 +54,13 @@ const numberField = (name: string): IFieldRo => ({
   options: { formatting: { type: 'decimal', precision: 0 } },
 });
 
+// 单价列 2 位小数(issue #113 财务口径):张数类工序单价常见 3.5/2.8 等小数。
+const priceField = (name: string): IFieldRo => ({
+  name,
+  type: FieldType.Number,
+  options: { formatting: { type: 'decimal', precision: 2 } },
+});
+
 // 请款表基础列(非公式)。合计金额是 Formula、要引用数量/单价列 id，须先建这些列拿到 id 再单独建。
 // 集数源表没有 → 由镜头号解析填入；各单价/备注人工填，建表时只出列、留空。
 export const buildProductionBillingBaseFields = (): IFieldRo[] => [
@@ -68,7 +75,7 @@ export const buildProductionBillingBaseFields = (): IFieldRo[] => [
   { name: PRODUCTION_BILLING_EPISODE_FIELD_NAME, type: FieldType.SingleLineText },
   { name: PRODUCTION_BILLING_CATEGORY_FIELD_NAME, type: FieldType.SingleLineText },
   ...PRODUCTION_BILLING_STAGES.map((stage) => numberField(stage.countFieldName)),
-  ...PRODUCTION_BILLING_STAGES.map((stage) => numberField(stage.priceFieldName)),
+  ...PRODUCTION_BILLING_STAGES.map((stage) => priceField(stage.priceFieldName)),
   { name: PRODUCTION_BILLING_REMARK_FIELD_NAME, type: FieldType.LongText },
 ];
 

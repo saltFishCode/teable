@@ -1,6 +1,6 @@
 'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getUniqName, ViewType } from '@teable/core';
 import { MoreHorizontal, Table2 } from '@teable/icons';
 import type {
@@ -13,10 +13,11 @@ import {
   BaseNodeResourceType,
   createBaseNode,
   getFields,
+  getSpaceById,
   updateViewOptions,
 } from '@teable/openapi';
 import { LocalStorageKeys, ReactQueryKeys } from '@teable/sdk/config';
-import { useBaseId, useBasePermission, useTables } from '@teable/sdk/hooks';
+import { useBase, useBaseId, useBasePermission, useTables } from '@teable/sdk/hooks';
 import { useConfirm } from '@teable/ui-lib/base/dialog/confirm-modal';
 import {
   AssistiveTreeDescription,
@@ -83,13 +84,16 @@ import { BaseNodeShareIndicator, useSharedNodeIds } from './BaseNodeShareIndicat
 import { BaseNodeStarButton } from './BaseNodeStarButton';
 import {
   AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY,
+  buildPriceListTemplateFields,
   buildProductionTemplateFields,
   PRODUCTION_TEMPLATE_FROZEN_COLUMN_COUNT,
   PRODUCTION_TEMPLATE_FROZEN_FIELD_NAME,
   buildProductionTemplateViews,
+  DEFAULT_PRICE_LIST_TABLE_NAME,
   DEFAULT_PRODUCTION_TEMPLATE_NAME,
   getSingleTableTemplateFolder,
   getSingleTableTemplateItems,
+  SETTLEMENT_SPACE_NAME_PREFIX,
   SINGLE_TABLE_TEMPLATE_FOLDER_NAME,
 } from './singleTableTemplate';
 import { TableTemplateUpdateDialog } from './TableTemplateUpdateDialog';
@@ -219,6 +223,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
         deleteTemplateHint: 'Delete template',
       };
   const baseId = useBaseId() as string;
+  const base = useBase();
   const router = useRouter();
   const baseResource = useBaseResource();
   const { highlightedTableId } = useGridSearchStore();
@@ -545,6 +550,16 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
   const shouldAutoAddDefaultTemplate = Array.isArray(autoAddDefaultTemplateQuery)
     ? autoAddDefaultTemplateQuery.includes('1') || autoAddDefaultTemplateQuery.includes('true')
     : autoAddDefaultTemplateQuery === '1' || autoAddDefaultTemplateQuery === 'true';
+  // 清算空间的默认模板换成「价目表」(issue #113),按空间名前缀分流;仅 auto-add 时才取空间信息。
+  const { data: templateSpace } = useQuery({
+    queryKey: ReactQueryKeys.space(base.spaceId),
+    queryFn: () => getSpaceById(base.spaceId).then((res) => res.data),
+    enabled: shouldAutoAddDefaultTemplate,
+  });
+  const hasDefaultPriceListTable = useMemo(
+    () => tables.some((table) => table.name === DEFAULT_PRICE_LIST_TABLE_NAME),
+    [tables]
+  );
 
   const openTableResource = useCallback(
     (tableId: string) => {
@@ -674,12 +689,32 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
     ]
   );
 
+  // 清算空间默认模板:「价目表」直接建成 Base 根节点下的可见表(财务在此维护),不进模板文件夹。
+  const createDefaultPriceListTable = useCallback(async () => {
+    await createTemplateNodeSilently({
+      resourceType: BaseNodeResourceType.Table,
+      parentId: ROOT_ID,
+      fields: buildPriceListTemplateFields(),
+      views: [{ name: tTable('view.category.table'), type: ViewType.Grid }],
+      name: DEFAULT_PRICE_LIST_TABLE_NAME,
+    });
+  }, [createTemplateNodeSilently, tTable]);
+
   useEffect(() => {
     if (!shouldAutoAddDefaultTemplate || isLoading || !canCreateTable) {
       return;
     }
 
-    if (hasDefaultProductionTemplate) {
+    // 空间信息拿到前不动作,避免在清算空间误建制片模板。
+    if (!templateSpace) {
+      return;
+    }
+    const isSettlementSpace = templateSpace.name?.startsWith(SETTLEMENT_SPACE_NAME_PREFIX);
+    const hasDefaultTemplate = isSettlementSpace
+      ? hasDefaultPriceListTable
+      : hasDefaultProductionTemplate;
+
+    if (hasDefaultTemplate) {
       autoCreateDefaultTemplateStateRef.current = 'done';
       return;
     }
@@ -689,7 +724,10 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
     }
 
     autoCreateDefaultTemplateStateRef.current = 'pending';
-    void createDefaultProductionTemplate(true)
+    const createDefaultTemplate = isSettlementSpace
+      ? createDefaultPriceListTable
+      : () => createDefaultProductionTemplate(true);
+    void createDefaultTemplate()
       .then(() => {
         autoCreateDefaultTemplateStateRef.current = 'done';
       })
@@ -698,10 +736,13 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
       });
   }, [
     canCreateTable,
+    createDefaultPriceListTable,
     createDefaultProductionTemplate,
+    hasDefaultPriceListTable,
     hasDefaultProductionTemplate,
     isLoading,
     shouldAutoAddDefaultTemplate,
+    templateSpace,
   ]);
 
   const createTableFromSingleTemplate = useCallback(

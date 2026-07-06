@@ -5,6 +5,9 @@ import type { TreeItemData } from '../base-node/hooks';
 
 export const SINGLE_TABLE_TEMPLATE_FOLDER_NAME = 'Table Templates';
 export const DEFAULT_PRODUCTION_TEMPLATE_NAME = '制片模板';
+// 清算空间(issue #113):空间名以此前缀开头即视为清算空间,默认模板换成「价目表」。
+export const SETTLEMENT_SPACE_NAME_PREFIX = '清算';
+export const DEFAULT_PRICE_LIST_TABLE_NAME = '价目表';
 export const PRODUCTION_TEMPLATE_FROZEN_COLUMN_COUNT = 6;
 export const PRODUCTION_TEMPLATE_FROZEN_FIELD_NAME = '镜头号';
 export const AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY = 'autoAddDefaultTemplate';
@@ -239,4 +242,34 @@ export const buildProductionTemplateViews = (gridViewName: string) => [
       frozenColumnCount: PRODUCTION_TEMPLATE_FROZEN_COLUMN_COUNT,
     },
   },
+];
+
+// 单价列 2 位小数(与请款表单价列一致,issue #113 财务口径)。
+const createPriceField = (name: string): IFieldRo => ({
+  name,
+  type: FieldType.Number,
+  options: {
+    formatting: {
+      type: 'decimal',
+      precision: 2,
+    },
+  },
+});
+
+// 「价目表」(清算空间默认模板,issue #113):镜头号留空 = 项目默认价行,非空 = 该镜头特例价行;
+// 6 个单价列与请款表单价列逐字同名。作为可见表直接建在 Base 根节点,供财务直接维护。
+export const buildPriceListTemplateFields = (): IFieldRo[] => [
+  {
+    name: '项目名',
+    type: FieldType.SingleLineText,
+    isPrimary: true,
+  } as IFieldRo,
+  createTextField('镜头号'),
+  createPriceField('一原单价'),
+  createPriceField('一原作监单价'),
+  createPriceField('二原单价'),
+  createPriceField('二原作监单价'),
+  createPriceField('动画单价'),
+  createPriceField('上色单价'),
+  createLongTextField('备注'),
 ];

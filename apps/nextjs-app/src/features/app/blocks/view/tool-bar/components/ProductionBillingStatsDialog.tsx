@@ -46,7 +46,11 @@ import { format } from 'date-fns';
 import { enUS, zhCN, ja, ru, fr } from 'date-fns/locale';
 import { useRouter } from 'next/router';
 import { useContext, useEffect, useMemo, useState } from 'react';
-import { SINGLE_TABLE_TEMPLATE_FOLDER_NAME } from '@/features/app/blocks/base/base-side-bar/singleTableTemplate';
+import {
+  DEFAULT_PRICE_LIST_TABLE_NAME,
+  SETTLEMENT_SPACE_NAME_PREFIX,
+  SINGLE_TABLE_TEMPLATE_FOLDER_NAME,
+} from '@/features/app/blocks/base/base-side-bar/singleTableTemplate';
 
 interface IProductionBillingStatsDialogProps {
   open: boolean;
@@ -86,6 +90,15 @@ interface IProductionBillingSummary {
   selectedTableCount: number;
   generatedRowCount: number;
   sourceRecordCount: number;
+  priceMatchedByShot: number;
+  priceMatchedByProject: number;
+  priceUnmatched: number;
+}
+
+interface ILocatedPriceTable {
+  baseId: string;
+  baseName: string;
+  tableId: string;
 }
 
 interface ISpaceItem {
@@ -130,6 +143,8 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
   const [dateTo, setDateTo] = useState('');
   const [isLoadingSources, setIsLoadingSources] = useState(false);
   const [isLoadingTargetBases, setIsLoadingTargetBases] = useState(false);
+  const [priceTable, setPriceTable] = useState<ILocatedPriceTable | null>(null);
+  const [isLocatingPriceTable, setIsLocatingPriceTable] = useState(false);
 
   const loadSourceTables = async (nextSourceSpaceId: string) => {
     if (!base.id || !nextSourceSpaceId) {
@@ -259,17 +274,30 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
     }
 
     setSourceSpaceId(base.spaceId);
-    setTargetSpaceId(base.spaceId);
-    setTargetBaseId(base.id);
+    setTargetSpaceId('');
+    setTargetBaseId('');
     setTargetTableName('请款表');
     setDateFieldName('');
     setDateFrom('');
     setDateTo('');
     setShowSingleTableTemplates(false);
     void getSpaceList()
-      .then((res) => setAvailableSpaces(res.data))
+      .then((res) => {
+        setAvailableSpaces(res.data);
+        // 目标空间默认锁定清算空间(issue #113):当前空间就是清算则用当前,否则取第一个「清算」前缀空间。
+        const current = res.data.find((space) => space.id === base.spaceId);
+        const settlementSpace = current?.name?.startsWith(SETTLEMENT_SPACE_NAME_PREFIX)
+          ? current
+          : res.data.find((space) => space.name?.startsWith(SETTLEMENT_SPACE_NAME_PREFIX));
+        if (settlementSpace) {
+          setTargetSpaceId(settlementSpace.id);
+          if (settlementSpace.id === base.spaceId) {
+            setTargetBaseId(base.id);
+          }
+        }
+      })
       .catch(() => setAvailableSpaces([]));
-  }, [base.spaceId, open]);
+  }, [base.id, base.spaceId, open]);
 
   useEffect(() => {
     if (!open || !sourceSpaceId) {
@@ -286,6 +314,50 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
 
     void loadTargetBases(targetSpaceId);
   }, [open, targetSpaceId]);
+
+  // 定位价目表(issue #113):在目标空间各数据库内按表名找「价目表」,优先目标数据库(D3)。
+  useEffect(() => {
+    if (!open || !targetSpaceId || targetBases.length === 0) {
+      setPriceTable(null);
+      return;
+    }
+
+    let cancelled = false;
+    const locatePriceTable = async () => {
+      setIsLocatingPriceTable(true);
+      try {
+        const orderedBases = [...targetBases].sort(
+          (a, b) => Number(b.id === targetBaseId) - Number(a.id === targetBaseId)
+        );
+        for (const baseItem of orderedBases) {
+          const { data: tableList } = await getTableList(baseItem.id);
+          if (cancelled) {
+            return;
+          }
+          const found = tableList.find(
+            (tableItem) => tableItem.name === DEFAULT_PRICE_LIST_TABLE_NAME
+          );
+          if (found) {
+            setPriceTable({ baseId: baseItem.id, baseName: baseItem.name, tableId: found.id });
+            return;
+          }
+        }
+        setPriceTable(null);
+      } catch {
+        if (!cancelled) {
+          setPriceTable(null);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLocatingPriceTable(false);
+        }
+      }
+    };
+    void locatePriceTable();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, targetSpaceId, targetBases, targetBaseId]);
 
   const selectedSourceTables = useMemo(() => {
     const selected = new Set(selectedTableKeys);
@@ -396,8 +468,8 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
       if (!targetBaseId) {
         throw new Error('请选择目标数据库');
       }
-      if (!selectedTargetSpace?.name?.startsWith('制片')) {
-        throw new Error('目标空间名称必须以“制片”开头');
+      if (!selectedTargetSpace?.name?.startsWith(SETTLEMENT_SPACE_NAME_PREFIX)) {
+        throw new Error('目标空间名称必须以“清算”开头');
       }
       if (!selectedSourceTables.length) {
         throw new Error('请至少选择一张符合模板的来源表');
@@ -418,6 +490,9 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
           dateFieldName: dateFieldName || undefined,
           dateFrom: dateFrom || undefined,
           dateTo: dateTo || undefined,
+          priceTable: priceTable
+            ? { baseId: priceTable.baseId, tableId: priceTable.tableId }
+            : undefined,
         }
       );
       return data;
@@ -427,8 +502,15 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
         queryClient.invalidateQueries({ queryKey: ReactQueryKeys.base(targetBaseId) }),
         queryClient.invalidateQueries({ queryKey: ReactQueryKeys.baseNodeTree(targetBaseId) }),
       ]);
+      // 传了价目表才展示匹配统计(未传时三项均为 0)。
+      const priceMatchedTotal =
+        data.priceMatchedByShot + data.priceMatchedByProject + data.priceUnmatched;
+      const priceSummary =
+        priceMatchedTotal > 0
+          ? `；单价匹配：按镜头号 ${data.priceMatchedByShot} 行 / 按项目 ${data.priceMatchedByProject} 行 / 未匹配 ${data.priceUnmatched} 行`
+          : '';
       toast.success(
-        `请款表生成完成：写入 ${data.targetTableName}，共 ${data.generatedRowCount} 行，来自 ${data.selectedTableCount} 张表 / ${data.sourceRecordCount} 条源记录`
+        `请款表生成完成：写入 ${data.targetTableName}，共 ${data.generatedRowCount} 行，来自 ${data.selectedTableCount} 张表 / ${data.sourceRecordCount} 条源记录${priceSummary}`
       );
       onOpenChange(false);
       await router.push(`/base/${targetBaseId}/table/${data.targetTableId}`);
@@ -536,8 +618,9 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
           <Alert>
             <AlertDescription className="space-y-2 text-sm leading-6">
               <p>
-                将选中的符合制片模板要求的表按镜头明细生成请款表（一镜头一行）；2原卡数 / 动画张数 /
-                着色张数来自源表，各单价留空人工填，合计金额自动计算。
+                将选中的符合制片模板要求的表按镜头明细生成请款表（一镜头一行）；各工序卡数 / 张数
+                来自源表，单价自动从清算空间「价目表」按 镜头号 → 项目名
+                读取（查不到留空人工填），合计金额自动计算。
               </p>
             </AlertDescription>
           </Alert>
@@ -559,11 +642,21 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
                       ))}
                     </SelectContent>
                   </Select>
-                  {targetSpaceId && !selectedTargetSpace?.name?.startsWith('制片') && (
-                    <div className="text-xs text-destructive">
-                      仅允许生成到名称以“制片”开头的空间
-                    </div>
-                  )}
+                  {targetSpaceId &&
+                    !selectedTargetSpace?.name?.startsWith(SETTLEMENT_SPACE_NAME_PREFIX) && (
+                      <div className="text-xs text-destructive">
+                        仅允许生成到名称以“清算”开头的空间
+                      </div>
+                    )}
+                  {!targetSpaceId &&
+                    availableSpaces.length > 0 &&
+                    !availableSpaces.some((space) =>
+                      space.name?.startsWith(SETTLEMENT_SPACE_NAME_PREFIX)
+                    ) && (
+                      <div className="text-xs text-destructive">
+                        未找到清算空间：请管理员创建名称以“清算”开头的空间，并将你加为协作者
+                      </div>
+                    )}
                 </div>
                 <div className="grid gap-2">
                   <Label>目标数据库</Label>
@@ -598,6 +691,23 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
                       placeholder="请输入新建表名称"
                     />
                   </div>
+                </div>
+                <div className="grid gap-2">
+                  <Label>单价来源</Label>
+                  {isLocatingPriceTable ? (
+                    <div className="rounded-md border border-dashed p-2.5 text-xs text-muted-foreground">
+                      正在定位价目表...
+                    </div>
+                  ) : priceTable ? (
+                    <div className="rounded-md border border-emerald-200 bg-emerald-50 p-2.5 text-xs leading-5 text-emerald-800">
+                      ✓ 已定位：{priceTable.baseName} / {DEFAULT_PRICE_LIST_TABLE_NAME}
+                      <div>生成时按 镜头号 → 项目名 自动填入各工序单价，查不到留空</div>
+                    </div>
+                  ) : (
+                    <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs leading-5 text-amber-800">
+                      未在目标空间找到「价目表」：单价将全部留空，可生成后手动补填。可先在清算空间的数据库中建好「价目表」再试。
+                    </div>
+                  )}
                 </div>
               </div>
 
