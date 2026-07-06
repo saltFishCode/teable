@@ -99,12 +99,6 @@ import {
 import { TableTemplateUpdateDialog } from './TableTemplateUpdateDialog';
 
 const INDENTATION_WIDTH = 24;
-
-// 解析 ?autoAddDefaultTemplate= 查询参数;抽成模块级函数以控制组件圈复杂度(sonarjs ≤15)。
-const parseAutoAddDefaultTemplateQuery = (value: string | string[] | undefined): boolean =>
-  Array.isArray(value)
-    ? value.includes('1') || value.includes('true')
-    : value === '1' || value === 'true';
 const GROUP_ACTIVE_WIDTH_CLS =
   'group-hover:w-auto group-has-[[data-state=open]]:w-auto group-data-[context-menu]:w-auto';
 const GROUP_ACTIVE_OPACITY_CLS =
@@ -270,7 +264,6 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
   } | null>(null);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const templateRenameInputRef = useRef<HTMLInputElement>(null);
   const draggedItemsRef = useRef<ItemInstance<TreeItemData>[]>([]);
   const treeItemsRef = useRef(treeItems);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -553,9 +546,10 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
 
     return hiddenIds;
   }, [singleTableTemplateFolder?.id, treeItems]);
-  const shouldAutoAddDefaultTemplate = parseAutoAddDefaultTemplateQuery(
-    router.query[AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY]
-  );
+  const autoAddDefaultTemplateQuery = router.query[AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY];
+  const shouldAutoAddDefaultTemplate = Array.isArray(autoAddDefaultTemplateQuery)
+    ? autoAddDefaultTemplateQuery.includes('1') || autoAddDefaultTemplateQuery.includes('true')
+    : autoAddDefaultTemplateQuery === '1' || autoAddDefaultTemplateQuery === 'true';
   // 清算空间的默认模板换成「价目表」(issue #113),按空间名前缀分流;仅 auto-add 时才取空间信息。
   const { data: templateSpace } = useQuery({
     queryKey: ReactQueryKeys.space(base.spaceId),
@@ -949,13 +943,6 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
       }
     };
   }, [editingNodeId]);
-
-  // 模板改名输入框聚焦:沿用上面 editingNodeId 的 ref 聚焦惯用法,替代 autoFocus(jsx-a11y/no-autofocus)。
-  useEffect(() => {
-    if (editingTemplateNodeId) {
-      templateRenameInputRef.current?.focus();
-    }
-  }, [editingTemplateNodeId]);
 
   useClickAway(inputRef, () => {
     const update = (editingNodeId: string) => {
@@ -1432,7 +1419,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
                               cancelRenameTemplate();
                             }
                           }}
-                          ref={templateRenameInputRef}
+                          autoFocus
                           className="h-6 border-0 px-0 text-xs shadow-none focus-visible:ring-0"
                         />
                       </div>
