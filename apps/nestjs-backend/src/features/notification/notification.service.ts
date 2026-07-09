@@ -32,6 +32,7 @@ import { ShareDbService } from '../../share-db/share-db.service';
 import type { I18nPath, I18nTranslations } from '../../types/i18n.generated';
 import { getPublicFullStorageUrl } from '../attachments/plugins/utils';
 import {
+  PRODUCTION_TEMPLATE_DISPATCH_DATE_FIELD_NAME,
   PRODUCTION_TEMPLATE_SHOT_NO_FIELD_NAME,
   WORK_ORDER_STAGES,
 } from '../form-submission/form-submission-schema';
@@ -73,6 +74,7 @@ type IWorkOrderAssignmentContext = {
   process: string;
   sourceProcess?: string;
   shotNo?: string;
+  dispatchDate?: string;
   eventType?: 'assign' | 'submit' | 'rework' | 'checkOk';
   fieldName: string;
   assignedAt: string;
@@ -807,6 +809,7 @@ export class NotificationService {
     }
 
     let shotNo: string | undefined;
+    let dispatchDate: string | undefined;
     try {
       const record = await this.recordService.getRecord(
         params.tableId,
@@ -815,9 +818,12 @@ export class NotificationService {
         false
       );
       const rawShotNo = record.fields[PRODUCTION_TEMPLATE_SHOT_NO_FIELD_NAME];
+      const rawDispatchDate = record.fields[PRODUCTION_TEMPLATE_DISPATCH_DATE_FIELD_NAME];
       shotNo = typeof rawShotNo === 'string' ? rawShotNo.trim() : undefined;
+      dispatchDate = typeof rawDispatchDate === 'string' ? rawDispatchDate.trim() : undefined;
     } catch {
       shotNo = undefined;
+      dispatchDate = undefined;
     }
 
     return {
@@ -827,6 +833,7 @@ export class NotificationService {
       process: stage.stageName,
       sourceProcess: stage.stageName,
       shotNo,
+      dispatchDate,
       eventType: 'assign',
       fieldName: params.fieldName,
       assignedAt: new Date().toISOString(),

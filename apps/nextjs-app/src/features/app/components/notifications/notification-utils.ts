@@ -9,6 +9,7 @@ export type IWorkOrderAssignmentNotificationContext = {
   process: string;
   sourceProcess?: string;
   shotNo?: string;
+  dispatchDate?: string;
   eventType?: 'assign' | 'submit' | 'rework' | 'checkOk';
   fieldName: string;
   assignedAt: string;
@@ -46,6 +47,7 @@ export const getWorkOrderAssignmentContext = (
     process,
     sourceProcess,
     shotNo,
+    dispatchDate,
     eventType,
     fieldName,
     assignedAt,
@@ -69,6 +71,7 @@ export const getWorkOrderAssignmentContext = (
     process,
     sourceProcess: typeof sourceProcess === 'string' ? sourceProcess : undefined,
     shotNo: typeof shotNo === 'string' ? shotNo : undefined,
+    dispatchDate: typeof dispatchDate === 'string' ? dispatchDate : undefined,
     eventType:
       eventType === 'submit' ||
       eventType === 'rework' ||

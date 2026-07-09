@@ -28,6 +28,7 @@ import {
   type ISubmittableWorkOrderStage,
   isInspectionStage,
   PRODUCTION_TEMPLATE_PROJECT_FIELD_NAME,
+  PRODUCTION_TEMPLATE_DISPATCH_DATE_FIELD_NAME,
   PRODUCTION_TEMPLATE_SHOT_NO_FIELD_NAME,
   WORK_ORDER_STAGES,
   type IWorkOrderStage,
@@ -47,6 +48,7 @@ type IWorkOrderAssignmentContext = {
   process: string;
   sourceProcess?: string;
   shotNo?: string;
+  dispatchDate?: string;
   eventType?: 'assign' | 'submit' | 'rework' | 'checkOk';
   fieldName: string;
   assignedAt: string;
@@ -691,6 +693,9 @@ export class WorkOrderAssignmentNotificationService {
         sourceProcess: resolved.stage.stageName,
         shotNo:
           this.toText(resolved.record.fields[PRODUCTION_TEMPLATE_SHOT_NO_FIELD_NAME]) || undefined,
+        dispatchDate:
+          this.toText(resolved.record.fields[PRODUCTION_TEMPLATE_DISPATCH_DATE_FIELD_NAME]) ||
+          undefined,
       },
     });
   }
