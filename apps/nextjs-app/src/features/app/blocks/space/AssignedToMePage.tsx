@@ -3,17 +3,22 @@ import type { INotificationVo } from '@teable/openapi';
 import { getWorkOrderAssignmentNotificationList, updateNotificationStatus } from '@teable/openapi';
 import { ReactQueryKeys } from '@teable/sdk/config';
 import { useLanDayjs } from '@teable/sdk/hooks';
-import { Badge, Button } from '@teable/ui-lib';
 import {
+  Badge,
+  Button,
+  Calendar,
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
   cn,
-  Input,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
 } from '@teable/ui-lib/shadcn';
-import { RotateCcw, Search } from 'lucide-react';
+import type { DateRange } from 'react-day-picker';
+import { CalendarDays, Check, ChevronDown, RotateCcw } from 'lucide-react';
 import Head from 'next/head';
 import { useTranslation } from 'next-i18next';
 import { useEffect, useMemo, useState } from 'react';
@@ -27,23 +32,57 @@ import { NotificationIcon } from '@/features/app/components/notifications/Notifi
 import { WorkOrderAssignmentPanel } from '@/features/app/components/notifications/WorkOrderAssignmentDialog';
 
 const workOrderAssignmentListQueryKey = ['notification-work-order-assignment-list'];
-const allDispatchDateFilterValue = '__all_dispatch_date__';
+
+type IFilterOption = {
+  value: string;
+  label: string;
+  count: number;
+};
+
+const buildFilterOptions = (
+  values: Array<string | undefined>,
+  sort?: (left: string, right: string) => number
+) => {
+  const counts = new Map<string, number>();
+
+  for (const value of values) {
+    if (!value) {
+      continue;
+    }
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  }
+
+  const options = [...counts.entries()].map(([value, count]) => ({
+    value,
+    label: value,
+    count,
+  }));
+
+  if (sort) {
+    options.sort((left, right) => sort(left.label, right.label));
+  }
+
+  return options;
+};
 
 const getAssignedToMeCopy = (language: string) => {
   if (language.startsWith('zh')) {
     return {
       title: '分配给我的',
-      description: '所有分配我为工序人员的提交任务，点击后可直接在右侧完成提交。',
-      empty: '暂无分配给我的工序任务',
+      description: '所有分配给我的阶段任务，点击后可直接在右侧处理。',
+      empty: '暂无分配给我的阶段任务',
       noMatch: '没有匹配当前筛选条件的任务',
       selectHint: '从左侧选择一个分配任务开始处理',
       showMore: '加载更多',
       shotFilterLabel: '镜头号',
-      shotFilterPlaceholder: '按镜头号快速筛选',
-      stageFilterLabel: '工序',
-      dispatchDateFilterLabel: '下发日期',
-      allStages: '全部工序',
-      allDispatchDates: '全部日期',
+      shotFilterPlaceholder: '选择镜头号',
+      shotFilterSearchPlaceholder: '搜索镜头号',
+      stageFilterLabel: '阶段',
+      stageFilterPlaceholder: '选择阶段',
+      stageFilterSearchPlaceholder: '搜索阶段',
+      assignedDateFilterLabel: '分配日期',
+      assignedDateFilterPlaceholder: '选择日期范围',
+      emptyFilterOptions: '暂无可选项',
       clearFilters: '清空筛选',
       resultCount: (filtered: number, total: number) => `显示 ${filtered} / ${total} 条`,
     };
@@ -58,14 +97,196 @@ const getAssignedToMeCopy = (language: string) => {
     selectHint: 'Select an assignment from the list to continue',
     showMore: 'Show more',
     shotFilterLabel: 'Shot No.',
-    shotFilterPlaceholder: 'Filter by shot number',
+    shotFilterPlaceholder: 'Select shot numbers',
+    shotFilterSearchPlaceholder: 'Search shot numbers',
     stageFilterLabel: 'Stage',
-    dispatchDateFilterLabel: 'Dispatch date',
-    allStages: 'All stages',
-    allDispatchDates: 'All dates',
+    stageFilterPlaceholder: 'Select stages',
+    stageFilterSearchPlaceholder: 'Search stages',
+    assignedDateFilterLabel: 'Assigned date',
+    assignedDateFilterPlaceholder: 'Select date range',
+    emptyFilterOptions: 'No options',
     clearFilters: 'Clear',
     resultCount: (filtered: number, total: number) => `Showing ${filtered} / ${total}`,
   };
+};
+
+const MultiSelectFilter = ({
+  label,
+  placeholder,
+  searchPlaceholder,
+  emptyText,
+  options,
+  selectedValues,
+  onChange,
+}: {
+  label: string;
+  placeholder: string;
+  searchPlaceholder: string;
+  emptyText: string;
+  options: IFilterOption[];
+  selectedValues: string[];
+  onChange: (values: string[]) => void;
+}) => {
+  const [open, setOpen] = useState(false);
+  const selectedSet = useMemo(() => new Set(selectedValues), [selectedValues]);
+  const optionMap = useMemo(
+    () => new Map(options.map((option) => [option.value, option])),
+    [options]
+  );
+  const selectedOptions = selectedValues
+    .map((value) => optionMap.get(value))
+    .filter((option): option is IFilterOption => Boolean(option));
+  const triggerLabel =
+    selectedOptions.length === 0
+      ? placeholder
+      : selectedOptions.length === 1
+        ? selectedOptions[0].label
+        : `${selectedOptions[0].label} +${selectedOptions.length - 1}`;
+
+  return (
+    <div className="space-y-1.5">
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-9 w-full justify-between border-border/70 bg-background px-3 font-normal shadow-none"
+            disabled={!options.length}
+          >
+            <span
+              className={cn(
+                'truncate text-sm',
+                selectedOptions.length ? 'text-foreground' : 'text-muted-foreground'
+              )}
+            >
+              {triggerLabel}
+            </span>
+            <div className="ml-2 flex items-center gap-2">
+              {selectedOptions.length ? (
+                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground">
+                  {selectedOptions.length}
+                </span>
+              ) : null}
+              <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+            </div>
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+          <Command
+            filter={(value, search) => {
+              const option = optionMap.get(value);
+              const target = `${option?.label ?? ''} ${option?.value ?? ''}`.toLowerCase();
+              return target.includes(search.toLowerCase()) ? 1 : 0;
+            }}
+          >
+            <CommandInput placeholder={searchPlaceholder} className="h-9" />
+            <CommandList>
+              <CommandEmpty>{emptyText}</CommandEmpty>
+              {options.map((option) => {
+                const isSelected = selectedSet.has(option.value);
+                return (
+                  <CommandItem
+                    key={option.value}
+                    value={option.value}
+                    onSelect={() => {
+                      onChange(
+                        isSelected
+                          ? selectedValues.filter((value) => value !== option.value)
+                          : [...selectedValues, option.value]
+                      );
+                    }}
+                    className="flex items-center gap-2"
+                  >
+                    <Check
+                      className={cn('size-4 shrink-0', isSelected ? 'opacity-100' : 'opacity-0')}
+                    />
+                    <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      {option.count}
+                    </span>
+                  </CommandItem>
+                );
+              })}
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+};
+
+const DateRangeFilter = ({
+  label,
+  placeholder,
+  value,
+  onChange,
+  clearText,
+  dayjs,
+}: {
+  label: string;
+  placeholder: string;
+  value?: DateRange;
+  onChange: (value?: DateRange) => void;
+  clearText: string;
+  dayjs: ReturnType<typeof useLanDayjs>;
+}) => {
+  const hasValue = Boolean(value?.from || value?.to);
+  const triggerLabel = value?.from
+    ? `${dayjs(value.from).format('YYYY-MM-DD')} - ${
+        value.to ? dayjs(value.to).format('YYYY-MM-DD') : '...'
+      }`
+    : placeholder;
+
+  return (
+    <div className="space-y-1.5">
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-9 w-full justify-between border-border/70 bg-background px-3 font-normal shadow-none"
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <CalendarDays className="size-4 shrink-0 text-muted-foreground" />
+              <span
+                className={cn(
+                  'truncate text-sm',
+                  hasValue ? 'text-foreground' : 'text-muted-foreground'
+                )}
+              >
+                {triggerLabel}
+              </span>
+            </div>
+            <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-auto p-0" align="start">
+          <div className="border-b px-3 py-2 text-xs text-muted-foreground">{label}</div>
+          <Calendar
+            mode="range"
+            selected={value}
+            onSelect={onChange}
+            defaultMonth={value?.from}
+            numberOfMonths={1}
+          />
+          {hasValue ? (
+            <div className="flex items-center justify-end border-t px-3 py-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => onChange(undefined)}
+              >
+                {clearText}
+              </Button>
+            </div>
+          ) : null}
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
 };
 
 const AssignmentListItem = ({
@@ -141,9 +362,9 @@ export const AssignedToMePage = () => {
   const dayjs = useLanDayjs();
   const copy = getAssignedToMeCopy(i18n.language);
   const [selectedNotificationId, setSelectedNotificationId] = useState<string>();
-  const [shotKeyword, setShotKeyword] = useState('');
-  const [selectedStage, setSelectedStage] = useState<string>();
-  const [selectedDispatchDate, setSelectedDispatchDate] = useState<string>();
+  const [selectedShots, setSelectedShots] = useState<string[]>([]);
+  const [selectedStages, setSelectedStages] = useState<string[]>([]);
+  const [selectedAssignedDateRange, setSelectedAssignedDateRange] = useState<DateRange>();
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: workOrderAssignmentListQueryKey,
@@ -167,46 +388,28 @@ export const AssignedToMePage = () => {
     [notifications]
   );
   const stageOptions = useMemo(() => {
-    const seen = new Set<string>();
-    return notificationContexts
-      .map(({ context }) => context?.process)
-      .filter((process): process is string => Boolean(process))
-      .filter((process) => {
-        if (seen.has(process)) {
-          return false;
-        }
-        seen.add(process);
-        return true;
-      });
+    return buildFilterOptions(notificationContexts.map(({ context }) => context?.process));
   }, [notificationContexts]);
-  const stageCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const { context } of notificationContexts) {
-      if (!context?.process) {
-        continue;
-      }
-      counts.set(context.process, (counts.get(context.process) ?? 0) + 1);
+  const shotOptions = useMemo(() => {
+    return buildFilterOptions(
+      notificationContexts.map(({ context }) => context?.shotNo),
+      (left, right) =>
+        left.localeCompare(right, 'zh-Hans-CN', {
+          numeric: true,
+          sensitivity: 'base',
+        })
+    );
+  }, [notificationContexts]);
+  const assignedDateRangeBounds = useMemo(() => {
+    if (!selectedAssignedDateRange?.from) {
+      return null;
     }
-    return counts;
-  }, [notificationContexts]);
-  const dispatchDateOptions = useMemo(() => {
-    const uniqueDates = [
-      ...new Set(
-        notificationContexts
-          .map(({ context }) => context?.dispatchDate)
-          .filter((dispatchDate): dispatchDate is string => Boolean(dispatchDate))
-      ),
-    ];
-    return uniqueDates.sort((a, b) => {
-      const left = dayjs(a);
-      const right = dayjs(b);
-      if (left.isValid() && right.isValid()) {
-        return right.valueOf() - left.valueOf();
-      }
-      return b.localeCompare(a);
-    });
-  }, [dayjs, notificationContexts]);
-  const normalizedShotKeyword = shotKeyword.trim().toLowerCase();
+
+    return {
+      from: dayjs(selectedAssignedDateRange.from).startOf('day'),
+      to: dayjs(selectedAssignedDateRange.to ?? selectedAssignedDateRange.from).endOf('day'),
+    };
+  }, [dayjs, selectedAssignedDateRange]);
   const filteredNotifications = useMemo(
     () =>
       notificationContexts
@@ -215,29 +418,32 @@ export const AssignedToMePage = () => {
             return false;
           }
           if (
-            normalizedShotKeyword &&
-            !context.shotNo?.toLowerCase().includes(normalizedShotKeyword)
+            selectedShots.length &&
+            (!context.shotNo || !selectedShots.includes(context.shotNo))
           ) {
             return false;
           }
-          if (selectedStage && context.process !== selectedStage) {
+          if (selectedStages.length && !selectedStages.includes(context.process)) {
             return false;
           }
-          if (selectedDispatchDate && context.dispatchDate !== selectedDispatchDate) {
-            return false;
+          if (assignedDateRangeBounds) {
+            const assignedAt = dayjs(context.assignedAt);
+            if (
+              !assignedAt.isValid() ||
+              assignedAt.isBefore(assignedDateRangeBounds.from) ||
+              assignedAt.isAfter(assignedDateRangeBounds.to)
+            ) {
+              return false;
+            }
           }
           return true;
         })
         .map(({ notification }) => notification),
-    [notificationContexts, normalizedShotKeyword, selectedDispatchDate, selectedStage]
+    [assignedDateRangeBounds, dayjs, notificationContexts, selectedShots, selectedStages]
   );
   const hasActiveFilters = Boolean(
-    normalizedShotKeyword.length || selectedStage || selectedDispatchDate
+    selectedShots.length || selectedStages.length || selectedAssignedDateRange?.from
   );
-  const formatDispatchDateLabel = (value: string) => {
-    const parsed = dayjs(value);
-    return parsed.isValid() ? parsed.format('YYYY-MM-DD HH:mm') : value;
-  };
 
   useEffect(() => {
     if (!filteredNotifications.length) {
@@ -281,9 +487,9 @@ export const AssignedToMePage = () => {
     }
   };
   const resetFilters = () => {
-    setShotKeyword('');
-    setSelectedStage(undefined);
-    setSelectedDispatchDate(undefined);
+    setSelectedShots([]);
+    setSelectedStages([]);
+    setSelectedAssignedDateRange(undefined);
   };
 
   return (
@@ -291,113 +497,51 @@ export const AssignedToMePage = () => {
       <Head>
         <title>{copy.title}</title>
       </Head>
-      <div className="flex h-screen flex-1 flex-col overflow-hidden py-8">
+      <div className="flex h-screen flex-1 flex-col overflow-hidden py-2">
         <div className="px-8 sm:px-12">
-          <h1 className="text-2xl font-semibold">{copy.title}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">{copy.description}</p>
+          {/* <h1 className="text-2xl font-semibold">{copy.title}</h1> */}
+          {/* <p className="mt-2 text-sm text-muted-foreground">{copy.description}</p> */}
         </div>
 
         <div className="min-h-0 flex-1 px-8 pt-6 sm:px-12">
           <div className="grid h-full min-h-0 gap-6 xl:grid-cols-[360px_minmax(0,1fr)]">
             <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-background shadow-sm">
               <div className="border-b px-5 py-4">
-                <div className="text-sm font-medium text-foreground">{copy.title}</div>
+                <div className="text-md font-semibold text-foreground">{copy.title}</div>
                 <div className="mt-1 text-xs text-muted-foreground">
                   {copy.resultCount(filteredNotifications.length, notifications.length)}
                 </div>
               </div>
               <div className="border-b bg-muted/20 p-4">
                 <div className="space-y-3">
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
-                      {copy.shotFilterLabel}
-                    </div>
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                      <Input
-                        value={shotKeyword}
-                        onChange={(event) => setShotKeyword(event.target.value)}
-                        placeholder={copy.shotFilterPlaceholder}
-                        className="h-9 border-border/70 bg-background pl-8"
-                      />
-                    </div>
-                  </div>
+                  <MultiSelectFilter
+                    label={copy.shotFilterLabel}
+                    placeholder={copy.shotFilterPlaceholder}
+                    searchPlaceholder={copy.shotFilterSearchPlaceholder}
+                    emptyText={copy.emptyFilterOptions}
+                    options={shotOptions}
+                    selectedValues={selectedShots}
+                    onChange={setSelectedShots}
+                  />
 
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
-                      {copy.stageFilterLabel}
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        className={cn(
-                          'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition',
-                          !selectedStage
-                            ? 'border-foreground bg-foreground text-background'
-                            : 'border-border bg-background text-muted-foreground hover:border-primary/35 hover:text-foreground'
-                        )}
-                        onClick={() => setSelectedStage(undefined)}
-                      >
-                        {copy.allStages}
-                      </button>
-                      {stageOptions.map((stage) => {
-                        const isSelected = stage === selectedStage;
-                        return (
-                          <button
-                            key={stage}
-                            type="button"
-                            className={cn(
-                              'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition',
-                              isSelected
-                                ? 'border-foreground bg-foreground text-background'
-                                : 'border-border bg-background text-muted-foreground hover:border-primary/35 hover:text-foreground'
-                            )}
-                            onClick={() => setSelectedStage(stage)}
-                          >
-                            <span>{stage}</span>
-                            <span
-                              className={cn(
-                                'rounded-full px-1.5 py-0.5 text-[10px] leading-none',
-                                isSelected
-                                  ? 'bg-background/15 text-background'
-                                  : 'bg-muted text-muted-foreground'
-                              )}
-                            >
-                              {stageCounts.get(stage) ?? 0}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <MultiSelectFilter
+                    label={copy.stageFilterLabel}
+                    placeholder={copy.stageFilterPlaceholder}
+                    searchPlaceholder={copy.stageFilterSearchPlaceholder}
+                    emptyText={copy.emptyFilterOptions}
+                    options={stageOptions}
+                    selectedValues={selectedStages}
+                    onChange={setSelectedStages}
+                  />
 
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
-                      {copy.dispatchDateFilterLabel}
-                    </div>
-                    <Select
-                      value={selectedDispatchDate ?? allDispatchDateFilterValue}
-                      onValueChange={(value) =>
-                        setSelectedDispatchDate(
-                          value === allDispatchDateFilterValue ? undefined : value
-                        )
-                      }
-                    >
-                      <SelectTrigger className="h-9 border-border/70 bg-background text-sm">
-                        <SelectValue placeholder={copy.allDispatchDates} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={allDispatchDateFilterValue}>
-                          {copy.allDispatchDates}
-                        </SelectItem>
-                        {dispatchDateOptions.map((dispatchDate) => (
-                          <SelectItem key={dispatchDate} value={dispatchDate}>
-                            {formatDispatchDateLabel(dispatchDate)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  <DateRangeFilter
+                    label={copy.assignedDateFilterLabel}
+                    placeholder={copy.assignedDateFilterPlaceholder}
+                    value={selectedAssignedDateRange}
+                    onChange={setSelectedAssignedDateRange}
+                    clearText={copy.clearFilters}
+                    dayjs={dayjs}
+                  />
 
                   {hasActiveFilters ? (
                     <div className="flex justify-end">
