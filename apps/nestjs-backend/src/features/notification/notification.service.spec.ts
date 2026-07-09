@@ -43,6 +43,7 @@ describe('NotificationService', () => {
         {} as never,
         {} as never,
         {} as never,
+        {} as never,
         { origin: 'https://example.test' } as never,
         {} as never
       ),

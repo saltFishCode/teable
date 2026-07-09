@@ -1,5 +1,4 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { NotificationStatesEnum } from '@teable/core';
 import type { INotificationVo } from '@teable/openapi';
 import { getWorkOrderAssignmentNotificationList, updateNotificationStatus } from '@teable/openapi';
 import { ReactQueryKeys } from '@teable/sdk/config';
@@ -9,9 +8,9 @@ import { cn } from '@teable/ui-lib/shadcn';
 import Head from 'next/head';
 import { useTranslation } from 'next-i18next';
 import { useEffect, useMemo, useState } from 'react';
-import { LinkNotification } from '@/features/app/components/notifications/notification-component';
 import {
   getWorkOrderAssignmentContext,
+  getWorkOrderAssignmentSummaryText,
   getWorkOrderAssignmentTaskStateLabel,
   getWorkOrderAssignmentTaskStateVariant,
 } from '@/features/app/components/notifications/notification-utils';
@@ -69,24 +68,33 @@ const AssignmentListItem = ({
           notifyType={notification.notifyType}
         />
         <div className="min-w-0 flex-1">
-          <div className="text-sm text-foreground">
-            <LinkNotification
-              data={notification}
-              notifyStatus={
-                notification.isRead ? NotificationStatesEnum.Read : NotificationStatesEnum.Unread
-              }
-              disableLink
-            />
+          <div className="truncate text-sm text-foreground">
+            {getWorkOrderAssignmentSummaryText(notification)}
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            {context?.shotNo ? (
+              <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
+                镜头 {context.shotNo}
+              </span>
+            ) : null}
+            {context ? (
+              <Badge variant="outline" className="px-2 py-0.5 text-[11px] font-medium">
+                {context.process}
+              </Badge>
+            ) : null}
+            {context ? (
+              <Badge
+                variant={getWorkOrderAssignmentTaskStateVariant(context.taskState)}
+                className="px-2 py-0.5 text-[11px]"
+              >
+                {getWorkOrderAssignmentTaskStateLabel(context.taskState)}
+              </Badge>
+            ) : null}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span title={dayjs(notification.createdTime).format('YYYY-MM-DD HH:mm')}>
               {timeLabel}
             </span>
-            {context ? (
-              <Badge variant={getWorkOrderAssignmentTaskStateVariant(context.taskState)}>
-                {getWorkOrderAssignmentTaskStateLabel(context.taskState)}
-              </Badge>
-            ) : null}
             {!notification.isRead ? (
               <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-primary">
                 未读

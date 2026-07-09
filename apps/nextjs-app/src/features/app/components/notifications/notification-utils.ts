@@ -1,4 +1,4 @@
-import type { INotification } from '@teable/core';
+import type { INotification, INotificationUserIcon } from '@teable/core';
 
 export type IWorkOrderAssignmentTaskState = 'pending' | 'submitted' | 'expired';
 
@@ -7,6 +7,9 @@ export type IWorkOrderAssignmentNotificationContext = {
   tableId: string;
   recordId: string;
   process: string;
+  sourceProcess?: string;
+  shotNo?: string;
+  eventType?: 'assign' | 'submit' | 'rework' | 'checkOk';
   fieldName: string;
   assignedAt: string;
   taskState: IWorkOrderAssignmentTaskState;
@@ -37,7 +40,18 @@ export const getWorkOrderAssignmentContext = (
     return null;
   }
 
-  const { tableId, recordId, process, fieldName, assignedAt, taskState, taskStateTime } = context;
+  const {
+    tableId,
+    recordId,
+    process,
+    sourceProcess,
+    shotNo,
+    eventType,
+    fieldName,
+    assignedAt,
+    taskState,
+    taskStateTime,
+  } = context;
   if (
     typeof tableId !== 'string' ||
     typeof recordId !== 'string' ||
@@ -53,6 +67,15 @@ export const getWorkOrderAssignmentContext = (
     tableId,
     recordId,
     process,
+    sourceProcess: typeof sourceProcess === 'string' ? sourceProcess : undefined,
+    shotNo: typeof shotNo === 'string' ? shotNo : undefined,
+    eventType:
+      eventType === 'submit' ||
+      eventType === 'rework' ||
+      eventType === 'checkOk' ||
+      eventType === 'assign'
+        ? eventType
+        : undefined,
     fieldName,
     assignedAt,
     taskState: taskState === 'submitted' || taskState === 'expired' ? taskState : 'pending',
@@ -85,5 +108,74 @@ export const getWorkOrderAssignmentTaskStateVariant = (state: IWorkOrderAssignme
     case 'pending':
     default:
       return 'default' as const;
+  }
+};
+
+export const getWorkOrderAssignmentSenderName = (
+  notification: Pick<INotification, 'notifyIcon'>
+) =>
+  'userName' in notification.notifyIcon
+    ? (notification.notifyIcon as INotificationUserIcon).userName
+    : '系统';
+
+export const getWorkOrderAssignmentEventMeta = (
+  notification: Pick<INotification, 'messageI18n' | 'message' | 'notifyIcon'>
+) => {
+  const context = getWorkOrderAssignmentContext(notification);
+  if (!context) {
+    return null;
+  }
+
+  if (context.eventType) {
+    return {
+      eventType: context.eventType,
+      sourceProcess: context.sourceProcess || context.process,
+    };
+  }
+
+  for (const legacyState of ['已提交', '返修中', '检查ok'] as const) {
+    const suffix = ` ${legacyState}`;
+    if (!notification.message.endsWith(suffix)) {
+      continue;
+    }
+    const sourceProcess = notification.message.slice(0, -suffix.length).trim();
+    if (!sourceProcess) {
+      continue;
+    }
+    if (legacyState === '已提交') {
+      return { eventType: 'submit' as const, sourceProcess };
+    }
+    if (legacyState === '返修中') {
+      return { eventType: 'rework' as const, sourceProcess };
+    }
+    return { eventType: 'checkOk' as const, sourceProcess };
+  }
+
+  return {
+    eventType: 'assign' as const,
+    sourceProcess: context.process,
+  };
+};
+
+export const getWorkOrderAssignmentSummaryText = (
+  notification: Pick<INotification, 'messageI18n' | 'message' | 'notifyIcon'>
+) => {
+  const context = getWorkOrderAssignmentContext(notification);
+  if (!context) {
+    return notification.message;
+  }
+
+  const senderName = getWorkOrderAssignmentSenderName(notification);
+  const eventMeta = getWorkOrderAssignmentEventMeta(notification);
+  switch (eventMeta?.eventType) {
+    case 'submit':
+      return `${senderName}向你提交了${eventMeta.sourceProcess}`;
+    case 'rework':
+      return `${senderName}给你分配了返修`;
+    case 'checkOk':
+      return `${senderName}向你提交了${eventMeta.sourceProcess}`;
+    case 'assign':
+    default:
+      return `${senderName}给你分配了${context.process}`;
   }
 };

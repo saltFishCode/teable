@@ -8,7 +8,11 @@ import { notificationWorkOrderAssignmentVoSchema } from './get-work-order-assign
 export const SUBMIT_NOTIFICATION_WORK_ORDER_ASSIGNMENT =
   '/notifications/{notificationId}/work-order-assignment/submit';
 
+export const workOrderAssignmentActionSchema = z.enum(['submit', 'start', 'checkOk', 'rework']);
+export type IWorkOrderAssignmentAction = z.infer<typeof workOrderAssignmentActionSchema>;
+
 export const submitNotificationWorkOrderAssignmentRoSchema = z.object({
+  action: workOrderAssignmentActionSchema.optional(),
   remark: z.string().optional(),
   piecework: z.number().finite().optional(),
   attachments: attachmentCellValueRoSchema.optional(),

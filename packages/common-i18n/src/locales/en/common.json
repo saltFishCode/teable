@@ -1159,8 +1159,8 @@
         "buttonText": "View record"
       },
       "workOrderAssignment": {
-        "subject": "{{fromUserName}} assigned you as {{fieldName}} in {{tableName}}",
-        "title": "<strong>{{fromUserName}}</strong> assigned you as <strong>{{fieldName}}</strong> in <strong>{{tableName}}</strong>",
+        "subject": "{{fromUserName}} assigned you {{process}}",
+        "title": "<strong>{{fromUserName}}</strong> assigned you <strong>{{process}}</strong>",
         "buttonText": "Open submission"
       },
       "collaboratorMultiRowTag": {

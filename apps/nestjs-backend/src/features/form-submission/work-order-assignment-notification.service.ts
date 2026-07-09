@@ -45,6 +45,9 @@ type IWorkOrderAssignmentContext = {
   tableId: string;
   recordId: string;
   process: string;
+  sourceProcess?: string;
+  shotNo?: string;
+  eventType?: 'assign' | 'submit' | 'rework' | 'checkOk';
   fieldName: string;
   assignedAt: string;
   taskState: IWorkOrderAssignmentTaskState;
@@ -225,7 +228,8 @@ export class WorkOrderAssignmentNotificationService {
         resolved,
         nextPendingStage,
         `${resolved.stage.stageName} 已提交`,
-        now
+        now,
+        'submit'
       );
     }
 
@@ -236,7 +240,8 @@ export class WorkOrderAssignmentNotificationService {
           resolved,
           producerStage,
           `${resolved.stage.stageName} ${workOrderCheckOkStatus}`,
-          now
+          now,
+          'checkOk'
         );
       }
     }
@@ -246,7 +251,8 @@ export class WorkOrderAssignmentNotificationService {
         resolved,
         previousPendingStage,
         `${resolved.stage.stageName} ${workOrderReworkStatus}`,
-        now
+        now,
+        'rework'
       );
     }
 
@@ -557,7 +563,8 @@ export class WorkOrderAssignmentNotificationService {
     stage: IWorkOrderStage,
     assignedAt: string,
     taskState: IWorkOrderAssignmentTaskState,
-    taskStateTime: string
+    taskStateTime: string,
+    extraContext?: Partial<IWorkOrderAssignmentContext>
   ) {
     return JSON.stringify({
       context: {
@@ -569,6 +576,7 @@ export class WorkOrderAssignmentNotificationService {
         assignedAt,
         taskState,
         taskStateTime,
+        ...extraContext,
       } satisfies IWorkOrderAssignmentContext,
     });
   }
@@ -605,6 +613,7 @@ export class WorkOrderAssignmentNotificationService {
     assignedAt: string;
     taskState: IWorkOrderAssignmentTaskState;
     taskStateTime: string;
+    extraContext?: Partial<IWorkOrderAssignmentContext>;
   }) {
     const messageI18n = this.buildAssignmentMessageI18n(
       params.tableId,
@@ -612,7 +621,8 @@ export class WorkOrderAssignmentNotificationService {
       params.stage,
       params.assignedAt,
       params.taskState,
-      params.taskStateTime
+      params.taskStateTime,
+      params.extraContext
     );
     const existing = await this.findLatestAssignmentNotification(
       params.toUserId,
@@ -657,7 +667,8 @@ export class WorkOrderAssignmentNotificationService {
     resolved: IResolvedAssignment,
     stage: IWorkOrderStage,
     message: string,
-    assignedAt: string
+    assignedAt: string,
+    eventType: 'submit' | 'rework' | 'checkOk'
   ) {
     const assignee = this.pickSingleUser(resolved.record.fields[stage.personFieldName]);
     if (!assignee?.id) {
@@ -675,6 +686,12 @@ export class WorkOrderAssignmentNotificationService {
       assignedAt,
       taskState: 'pending',
       taskStateTime: assignedAt,
+      extraContext: {
+        eventType,
+        sourceProcess: resolved.stage.stageName,
+        shotNo:
+          this.toText(resolved.record.fields[PRODUCTION_TEMPLATE_SHOT_NO_FIELD_NAME]) || undefined,
+      },
     });
   }
 

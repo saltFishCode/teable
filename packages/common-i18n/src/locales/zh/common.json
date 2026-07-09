@@ -1156,8 +1156,8 @@
         "buttonText": "查看记录"
       },
       "workOrderAssignment": {
-        "subject": "{{fromUserName}} 将您分配为 {{tableName}} 的 {{fieldName}}",
-        "title": "<strong>{{fromUserName}}</strong> 将您分配为 <strong>{{tableName}}</strong> 的 <strong>{{fieldName}}</strong>",
+        "subject": "{{fromUserName}} 给你分配了{{process}}",
+        "title": "<strong>{{fromUserName}}</strong> 给你分配了 <strong>{{process}}</strong>",
         "buttonText": "查看提交"
       },
       "collaboratorMultiRowTag": {

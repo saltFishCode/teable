@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  FieldKeyType,
   type ILocalization,
   type INotificationBuffer,
   type INotificationUrl,
@@ -30,8 +31,12 @@ import { IMailConfig, MailConfig } from '../../configs/mail.config';
 import { ShareDbService } from '../../share-db/share-db.service';
 import type { I18nPath, I18nTranslations } from '../../types/i18n.generated';
 import { getPublicFullStorageUrl } from '../attachments/plugins/utils';
-import { WORK_ORDER_STAGES } from '../form-submission/form-submission-schema';
+import {
+  PRODUCTION_TEMPLATE_SHOT_NO_FIELD_NAME,
+  WORK_ORDER_STAGES,
+} from '../form-submission/form-submission-schema';
 import { MailSenderService } from '../mail-sender/mail-sender.service';
+import { RecordService } from '../record/record.service';
 import { UserService } from '../user/user.service';
 
 type INotifyEmailConfig = {
@@ -66,6 +71,9 @@ type IWorkOrderAssignmentContext = {
   tableId: string;
   recordId: string;
   process: string;
+  sourceProcess?: string;
+  shotNo?: string;
+  eventType?: 'assign' | 'submit' | 'rework' | 'checkOk';
   fieldName: string;
   assignedAt: string;
   taskState: IWorkOrderAssignmentTaskState;
@@ -91,6 +99,7 @@ export class NotificationService {
     private readonly shareDbService: ShareDbService,
     private readonly mailSenderService: MailSenderService,
     private readonly userService: UserService,
+    private readonly recordService: RecordService,
     @MailConfig() private readonly mailConfig: IMailConfig,
     private readonly i18n: I18nService<I18nTranslations>
   ) {}
@@ -171,7 +180,7 @@ export class NotificationService {
 
     const notifyPath = this.generateNotifyPath(type as NotificationTypeEnum, urlMeta);
 
-    const assignmentContext = this.buildWorkOrderAssignmentContext({
+    const assignmentContext = await this.buildWorkOrderAssignmentContext({
       tableId: refRecord.tableId,
       fieldName: refRecord.fieldName,
       recordIds: refRecord.recordIds,
@@ -185,6 +194,10 @@ export class NotificationService {
           : 'common.email.templates.collaboratorCellTag.subject',
         context: {
           fromUserName: fromUser.name,
+          process:
+            assignmentContext && typeof assignmentContext.process === 'string'
+              ? assignmentContext.process
+              : '',
           fieldName: refRecord.fieldName,
           tableName: refRecord.tableName,
         },
@@ -779,11 +792,11 @@ export class NotificationService {
     return this.prismaService.notification.create({ data });
   }
 
-  private buildWorkOrderAssignmentContext(params: {
+  private async buildWorkOrderAssignmentContext(params: {
     tableId: string;
     fieldName: string;
     recordIds: string[];
-  }): Record<string, unknown> | undefined {
+  }): Promise<Record<string, unknown> | undefined> {
     if (params.recordIds.length !== 1) {
       return undefined;
     }
@@ -793,11 +806,28 @@ export class NotificationService {
       return undefined;
     }
 
+    let shotNo: string | undefined;
+    try {
+      const record = await this.recordService.getRecord(
+        params.tableId,
+        params.recordIds[0],
+        { fieldKeyType: FieldKeyType.Name },
+        false
+      );
+      const rawShotNo = record.fields[PRODUCTION_TEMPLATE_SHOT_NO_FIELD_NAME];
+      shotNo = typeof rawShotNo === 'string' ? rawShotNo.trim() : undefined;
+    } catch {
+      shotNo = undefined;
+    }
+
     return {
       kind: workOrderAssignmentKind,
       tableId: params.tableId,
       recordId: params.recordIds[0],
       process: stage.stageName,
+      sourceProcess: stage.stageName,
+      shotNo,
+      eventType: 'assign',
       fieldName: params.fieldName,
       assignedAt: new Date().toISOString(),
       taskState: 'pending',

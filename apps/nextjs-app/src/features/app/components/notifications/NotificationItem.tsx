@@ -8,6 +8,7 @@ import React from 'react';
 import { LinkNotification } from './notification-component';
 import {
   getWorkOrderAssignmentContext,
+  getWorkOrderAssignmentSummaryText,
   getWorkOrderAssignmentTaskStateLabel,
   getWorkOrderAssignmentTaskStateVariant,
 } from './notification-utils';
@@ -38,19 +39,38 @@ export const NotificationItem = React.forwardRef<HTMLElement, INotificationItemP
         <NotificationIcon notifyIcon={notifyIcon} notifyType={notifyType} />
 
         <div className="mr-3 w-full overflow-hidden whitespace-pre-wrap break-words text-sm font-normal">
-          <div className="overflow-auto">
-            <LinkNotification data={data} notifyStatus={notifyStatus} disableLink />
-          </div>
+          {assignmentContext ? (
+            <>
+              <div className="truncate text-sm text-foreground">
+                {getWorkOrderAssignmentSummaryText(data)}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                {assignmentContext.shotNo ? (
+                  <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-700">
+                    镜头 {assignmentContext.shotNo}
+                  </span>
+                ) : null}
+                <Badge variant="outline" className="px-2 py-0.5 text-[11px] font-medium">
+                  {assignmentContext.process}
+                </Badge>
+                <Badge
+                  variant={getWorkOrderAssignmentTaskStateVariant(assignmentContext.taskState)}
+                  className="px-2 py-0.5 text-[11px]"
+                >
+                  {getWorkOrderAssignmentTaskStateLabel(assignmentContext.taskState)}
+                </Badge>
+              </div>
+            </>
+          ) : (
+            <div className="overflow-auto">
+              <LinkNotification data={data} notifyStatus={notifyStatus} disableLink />
+            </div>
+          )}
 
           <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] opacity-75">
             <span className="truncate" title={fromNow}>
               {fromNow}
             </span>
-            {assignmentContext && (
-              <Badge variant={getWorkOrderAssignmentTaskStateVariant(assignmentContext.taskState)}>
-                {getWorkOrderAssignmentTaskStateLabel(assignmentContext.taskState)}
-              </Badge>
-            )}
           </div>
         </div>
       </>
