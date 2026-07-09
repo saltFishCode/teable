@@ -144,19 +144,19 @@ const MultiSelectFilter = ({
         : `${selectedOptions[0].label} +${selectedOptions.length - 1}`;
 
   return (
-    <div className="space-y-1.5">
-      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+    <div className="space-y-1">
+      <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
             type="button"
             variant="outline"
-            className="h-9 w-full justify-between border-border/70 bg-background px-3 font-normal shadow-none"
+            className="h-8 w-full justify-between border-border/70 bg-background px-2.5 font-normal shadow-none"
             disabled={!options.length}
           >
             <span
               className={cn(
-                'truncate text-sm',
+                'truncate text-xs',
                 selectedOptions.length ? 'text-foreground' : 'text-muted-foreground'
               )}
             >
@@ -164,7 +164,7 @@ const MultiSelectFilter = ({
             </span>
             <div className="ml-2 flex items-center gap-2">
               {selectedOptions.length ? (
-                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground">
+                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium leading-none text-foreground">
                   {selectedOptions.length}
                 </span>
               ) : null}
@@ -180,7 +180,7 @@ const MultiSelectFilter = ({
               return target.includes(search.toLowerCase()) ? 1 : 0;
             }}
           >
-            <CommandInput placeholder={searchPlaceholder} className="h-9" />
+            <CommandInput placeholder={searchPlaceholder} className="h-8 text-xs" />
             <CommandList>
               <CommandEmpty>{emptyText}</CommandEmpty>
               {options.map((option) => {
@@ -201,8 +201,8 @@ const MultiSelectFilter = ({
                     <Check
                       className={cn('size-4 shrink-0', isSelected ? 'opacity-100' : 'opacity-0')}
                     />
-                    <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                    <span className="min-w-0 flex-1 truncate text-xs">{option.label}</span>
+                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] leading-none text-muted-foreground">
                       {option.count}
                     </span>
                   </CommandItem>
@@ -239,20 +239,20 @@ const DateRangeFilter = ({
     : placeholder;
 
   return (
-    <div className="space-y-1.5">
-      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+    <div className="space-y-1">
+      <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
       <Popover>
         <PopoverTrigger asChild>
           <Button
             type="button"
             variant="outline"
-            className="h-9 w-full justify-between border-border/70 bg-background px-3 font-normal shadow-none"
+            className="h-8 w-full justify-between border-border/70 bg-background px-2.5 font-normal shadow-none"
           >
             <div className="flex min-w-0 items-center gap-2">
               <CalendarDays className="size-4 shrink-0 text-muted-foreground" />
               <span
                 className={cn(
-                  'truncate text-sm',
+                  'truncate text-xs',
                   hasValue ? 'text-foreground' : 'text-muted-foreground'
                 )}
               >
@@ -506,56 +506,63 @@ export const AssignedToMePage = () => {
         <div className="min-h-0 flex-1 px-8 pt-6 sm:px-12">
           <div className="grid h-full min-h-0 gap-6 xl:grid-cols-[360px_minmax(0,1fr)]">
             <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-background shadow-sm">
-              <div className="border-b px-5 py-4">
-                <div className="text-md font-semibold text-foreground">{copy.title}</div>
-                <div className="mt-1 text-xs text-muted-foreground">
+              <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
+                <div className="truncate text-sm font-semibold text-foreground">{copy.title}</div>
+                <div className="shrink-0 text-xs text-muted-foreground">
                   {copy.resultCount(filteredNotifications.length, notifications.length)}
                 </div>
               </div>
-              <div className="border-b bg-muted/20 p-4">
-                <div className="space-y-3">
-                  <MultiSelectFilter
-                    label={copy.shotFilterLabel}
-                    placeholder={copy.shotFilterPlaceholder}
-                    searchPlaceholder={copy.shotFilterSearchPlaceholder}
-                    emptyText={copy.emptyFilterOptions}
-                    options={shotOptions}
-                    selectedValues={selectedShots}
-                    onChange={setSelectedShots}
-                  />
+              <div className="border-b bg-muted/20 px-3 py-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="min-w-0">
+                    <MultiSelectFilter
+                      label={copy.shotFilterLabel}
+                      placeholder={copy.shotFilterPlaceholder}
+                      searchPlaceholder={copy.shotFilterSearchPlaceholder}
+                      emptyText={copy.emptyFilterOptions}
+                      options={shotOptions}
+                      selectedValues={selectedShots}
+                      onChange={setSelectedShots}
+                    />
+                  </div>
 
-                  <MultiSelectFilter
-                    label={copy.stageFilterLabel}
-                    placeholder={copy.stageFilterPlaceholder}
-                    searchPlaceholder={copy.stageFilterSearchPlaceholder}
-                    emptyText={copy.emptyFilterOptions}
-                    options={stageOptions}
-                    selectedValues={selectedStages}
-                    onChange={setSelectedStages}
-                  />
+                  <div className="min-w-0">
+                    <MultiSelectFilter
+                      label={copy.stageFilterLabel}
+                      placeholder={copy.stageFilterPlaceholder}
+                      searchPlaceholder={copy.stageFilterSearchPlaceholder}
+                      emptyText={copy.emptyFilterOptions}
+                      options={stageOptions}
+                      selectedValues={selectedStages}
+                      onChange={setSelectedStages}
+                    />
+                  </div>
 
-                  <DateRangeFilter
-                    label={copy.assignedDateFilterLabel}
-                    placeholder={copy.assignedDateFilterPlaceholder}
-                    value={selectedAssignedDateRange}
-                    onChange={setSelectedAssignedDateRange}
-                    clearText={copy.clearFilters}
-                    dayjs={dayjs}
-                  />
+                  <div className="col-span-2 flex items-end gap-2">
+                    <div className="min-w-0 flex-1">
+                      <DateRangeFilter
+                        label={copy.assignedDateFilterLabel}
+                        placeholder={copy.assignedDateFilterPlaceholder}
+                        value={selectedAssignedDateRange}
+                        onChange={setSelectedAssignedDateRange}
+                        clearText={copy.clearFilters}
+                        dayjs={dayjs}
+                      />
+                    </div>
 
-                  {hasActiveFilters ? (
-                    <div className="flex justify-end">
+                    {hasActiveFilters ? (
                       <Button
+                        type="button"
                         variant="ghost"
                         size="xs"
-                        className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                        className="h-8 shrink-0 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
                         onClick={resetFilters}
                       >
                         <RotateCcw className="size-3.5" />
                         {copy.clearFilters}
                       </Button>
-                    </div>
-                  ) : null}
+                    ) : null}
+                  </div>
                 </div>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto p-3">
