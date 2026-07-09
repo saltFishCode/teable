@@ -30,19 +30,37 @@ export interface IWorkOrderStage {
   stageName: string;
   // {工序}人员（自动填当前登录用户名；判空决定行更新/行新增）
   personFieldName: string;
-  // {工序}个人计件（人员填写的数量）
-  pieceworkFieldName: string;
-  // {工序}备注（人员可填写/修改）
-  remarkFieldName: string;
-  // {工序}纳期（自动填当前时间；属「初始化模板列」新建的列）
-  dueFieldName: string;
-  // {工序}产物（人员上传的附件；属「初始化模板列」新建的列）
-  artifactFieldName: string;
-  // {工序}制作状态（assignment 提交后写入「已提交」）
-  productionStatusFieldName: string;
+  // {工序}个人计件（仅对实际提交工序存在）
+  pieceworkFieldName?: string;
+  // {工序}备注（模板存在时可填写/修改）
+  remarkFieldName?: string;
+  // {工序}纳期（自动填当前时间；仅对实际提交工序存在）
+  dueFieldName?: string;
+  // {工序}产物（人员上传的附件；仅对实际提交工序存在）
+  artifactFieldName?: string;
+  // {工序}制作状态（普通提交流程/返修目标工序使用）
+  productionStatusFieldName?: string;
+  // 当前工序点击「开始制作/检查」后写入的状态。
+  startStatus?: '制作中' | '检查中';
+  // 动检/色检等检查工序的额外状态字段（检查ok / 返修中）。
+  inspectionStatusFieldName?: string;
   // 该阶段在作品提交通知中展示的字段顺序，完全按模板硬编码，不做前缀推断。
   sectionFieldNames: string[];
 }
+
+export type ISubmittableWorkOrderStage = IWorkOrderStage & {
+  pieceworkFieldName: string;
+  dueFieldName: string;
+  artifactFieldName: string;
+};
+
+export type IStartableWorkOrderStage = IWorkOrderStage & {
+  startStatus: '制作中' | '检查中';
+} & ({ productionStatusFieldName: string } | { inspectionStatusFieldName: string });
+
+export type IInspectionWorkOrderStage = IWorkOrderStage & {
+  inspectionStatusFieldName: string;
+};
 
 // 工序以模板中每个独立「{前缀}人员」字段为准。
 export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
@@ -54,6 +72,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
     dueFieldName: '一原纳期',
     artifactFieldName: '一原产物',
     productionStatusFieldName: '一原制作状态',
+    startStatus: '制作中',
     sectionFieldNames: [
       '一原纳期',
       '一原卡数',
@@ -75,6 +94,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
     dueFieldName: '一原作监纳期',
     artifactFieldName: '一原作监产物',
     productionStatusFieldName: '一原作监制作状态',
+    startStatus: '制作中',
     sectionFieldNames: [
       '一原作监纳期',
       '一原作监卡数',
@@ -95,6 +115,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
     dueFieldName: '二原纳期',
     artifactFieldName: '二原产物',
     productionStatusFieldName: '二原制作状态',
+    startStatus: '制作中',
     sectionFieldNames: [
       '二原纳期',
       '二原卡数',
@@ -115,6 +136,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
     dueFieldName: '二原作监纳期',
     artifactFieldName: '二原作监产物',
     productionStatusFieldName: '二原作监制作状态',
+    startStatus: '制作中',
     sectionFieldNames: [
       '二原作监纳期',
       '二原作监卡数',
@@ -135,6 +157,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
     dueFieldName: '动画纳期',
     artifactFieldName: '动画产物',
     productionStatusFieldName: '动画制作状态',
+    startStatus: '制作中',
     sectionFieldNames: [
       '动画纳期',
       '动画张数',
@@ -150,21 +173,10 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
   {
     stageName: '动检',
     personFieldName: '动检人员',
-    pieceworkFieldName: '动检个人计件',
     remarkFieldName: '动检备注',
-    dueFieldName: '动检纳期',
-    artifactFieldName: '动检产物',
-    productionStatusFieldName: '动检制作状态',
-    sectionFieldNames: [
-      '动检纳期',
-      '动检张数',
-      '动检人员',
-      '动检备注',
-      '动检个人计件',
-      '动检产物',
-      '动检制作状态',
-      '动检状态',
-    ],
+    startStatus: '检查中',
+    inspectionStatusFieldName: '动检状态',
+    sectionFieldNames: ['动检张数', '动检人员', '动检备注', '动检状态'],
   },
   {
     stageName: '上色',
@@ -174,6 +186,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
     dueFieldName: '上色纳期',
     artifactFieldName: '上色产物',
     productionStatusFieldName: '上色制作状态',
+    startStatus: '制作中',
     sectionFieldNames: [
       '上色纳期',
       '上色张数',
@@ -189,36 +202,47 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
   {
     stageName: '色检',
     personFieldName: '色检人员',
-    pieceworkFieldName: '色检个人计件',
     remarkFieldName: '色检备注',
-    dueFieldName: '色检纳期',
-    artifactFieldName: '色检产物',
-    productionStatusFieldName: '色检制作状态',
-    sectionFieldNames: [
-      '色检纳期',
-      '色检张数',
-      '色检人员',
-      '色检备注',
-      '色检个人计件',
-      '色检产物',
-      '色检制作状态',
-      '色检状态',
-    ],
+    startStatus: '检查中',
+    inspectionStatusFieldName: '色检状态',
+    sectionFieldNames: ['色检张数', '色检人员', '色检备注', '色检状态'],
+  },
+  {
+    stageName: '制片',
+    personFieldName: '制片人员',
+    sectionFieldNames: ['提交制片', '制片人员'],
   },
 ];
 
-// 「初始化模板列」要补建的列：每工序「纳期」(日期, 含时分) +「产物」(附件)。幂等：已存在则跳过。
+export const canStageSubmit = (stage: IWorkOrderStage): stage is ISubmittableWorkOrderStage =>
+  Boolean(stage.pieceworkFieldName && stage.dueFieldName && stage.artifactFieldName);
+
+export const canStageStart = (stage: IWorkOrderStage): stage is IStartableWorkOrderStage =>
+  Boolean(
+    stage.startStatus && (stage.productionStatusFieldName || stage.inspectionStatusFieldName)
+  );
+
+export const isInspectionStage = (stage: IWorkOrderStage): stage is IInspectionWorkOrderStage =>
+  Boolean(stage.inspectionStatusFieldName);
+
+// 「初始化模板列」要补建的列：仅补真实提交工序需要的「纳期」(日期, 含时分) +「产物」(附件)。幂等：已存在则跳过。
 export const buildWorkOrderTemplateColumns = (): IFieldRo[] =>
-  WORK_ORDER_STAGES.flatMap((stage) => [
-    {
-      name: stage.dueFieldName,
-      type: FieldType.Date,
-      options: {
-        formatting: { ...defaultDatetimeFormatting, time: TimeFormatting.Hour24 },
-      },
-    } as IFieldRo,
-    {
-      name: stage.artifactFieldName,
-      type: FieldType.Attachment,
-    } as IFieldRo,
-  ]);
+  WORK_ORDER_STAGES.flatMap((stage) => {
+    const columns: IFieldRo[] = [];
+    if (stage.dueFieldName) {
+      columns.push({
+        name: stage.dueFieldName,
+        type: FieldType.Date,
+        options: {
+          formatting: { ...defaultDatetimeFormatting, time: TimeFormatting.Hour24 },
+        },
+      } as IFieldRo);
+    }
+    if (stage.artifactFieldName) {
+      columns.push({
+        name: stage.artifactFieldName,
+        type: FieldType.Attachment,
+      } as IFieldRo);
+    }
+    return columns;
+  });

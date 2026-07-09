@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight } from '@teable/icons';
 import {
   getNotificationWorkOrderAssignment,
   submitNotificationWorkOrderAssignment,
+  type IWorkOrderAssignmentAction,
   type INotificationWorkOrderAssignmentVo,
   type IWorkOrderAssignmentSection,
 } from '@teable/openapi';
@@ -217,6 +218,12 @@ const getStagePieceworkField = (section?: IWorkOrderAssignmentSection) =>
 const getStageRemarkField = (section?: IWorkOrderAssignmentSection) =>
   section?.fields.find((field) => field.name.endsWith('备注'));
 
+const getStageProductionStatusField = (section?: IWorkOrderAssignmentSection) =>
+  section?.fields.find((field) => field.name === `${section?.process}制作状态`);
+
+const getStageInspectionStatusField = (section?: IWorkOrderAssignmentSection) =>
+  section?.fields.find((field) => field.name === `${section?.process}状态`);
+
 const WorkOrderAssignmentBody = ({
   detail,
   dayjs,
@@ -244,7 +251,11 @@ const WorkOrderAssignmentBody = ({
   const artifactField = getStageArtifactField(selectedSection);
   const pieceworkField = getStagePieceworkField(selectedSection);
   const remarkField = getStageRemarkField(selectedSection);
-  const artifactValue = isCurrentStage ? detail.existingArtifacts : artifactField?.value;
+  const artifactValue = artifactField
+    ? isCurrentStage
+      ? detail.existingArtifacts
+      : artifactField.value
+    : undefined;
   const otherFields =
     selectedSection?.fields.filter((field) => {
       if (artifactField && field.name === artifactField.name) {
@@ -265,54 +276,66 @@ const WorkOrderAssignmentBody = ({
   return (
     <FilePreviewProvider>
       <div className="space-y-4">
-        <div className="space-y-2">
-          <div className="text-sm font-medium text-foreground">
-            {isCurrentStage ? '已有产物' : '产物'}
+        {artifactField ? (
+          <div className="space-y-2">
+            <div className="text-sm font-medium text-foreground">
+              {isCurrentStage ? '已有产物' : '产物'}
+            </div>
+            {renderFieldValue(FieldType.Attachment, artifactValue, dayjs)}
           </div>
-          {renderFieldValue(FieldType.Attachment, artifactValue, dayjs)}
-        </div>
+        ) : null}
 
         {isCurrentStage ? (
           <>
-            <div className="space-y-2">
-              <div className="text-sm font-medium text-foreground">追加产物</div>
-              <UploadAttachment
-                mode="local"
-                className="max-h-48"
-                attachments={attachments}
-                onChange={(value) => onAttachmentsChange(value ?? [])}
-                attachmentManager={attachmentManager}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <div className="text-sm font-medium text-foreground">个人计件</div>
-              <Input
-                type="number"
-                min={0}
-                step="0.1"
-                value={piecework}
-                onChange={(event) => onPieceworkChange(event.target.value)}
-                disabled={detail.taskState === 'expired'}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <div className="text-sm font-medium text-foreground">
-                {remarkField?.name || '工序备注'}
+            {artifactField ? (
+              <div className="space-y-2">
+                <div className="text-sm font-medium text-foreground">追加产物</div>
+                <UploadAttachment
+                  mode="local"
+                  className="max-h-48"
+                  attachments={attachments}
+                  onChange={(value) => onAttachmentsChange(value ?? [])}
+                  attachmentManager={attachmentManager}
+                />
               </div>
-              <Textarea
-                value={remark}
-                onChange={(event) => onRemarkChange(event.target.value)}
-                placeholder={remarkField?.name ? `填写${remarkField.name}` : '填写本工序备注'}
-                className="min-h-24"
-                disabled={detail.taskState === 'expired'}
-              />
-            </div>
+            ) : null}
 
-            <div className="text-xs text-muted-foreground">
-              提交后会更新时间与制作状态，已提交后也可以继续追加附件。
-            </div>
+            {pieceworkField ? (
+              <div className="space-y-2">
+                <div className="text-sm font-medium text-foreground">个人计件</div>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.1"
+                  value={piecework}
+                  onChange={(event) => onPieceworkChange(event.target.value)}
+                  disabled={detail.taskState === 'expired'}
+                />
+              </div>
+            ) : null}
+
+            {remarkField ? (
+              <div className="space-y-2">
+                <div className="text-sm font-medium text-foreground">{remarkField.name}</div>
+                <Textarea
+                  value={remark}
+                  onChange={(event) => onRemarkChange(event.target.value)}
+                  placeholder={`填写${remarkField.name}`}
+                  className="min-h-24"
+                  disabled={detail.taskState === 'expired'}
+                />
+              </div>
+            ) : null}
+
+            {pieceworkField || artifactField ? (
+              <div className="text-xs text-muted-foreground">
+                提交后会更新时间与制作状态，已提交后也可以继续追加附件。
+              </div>
+            ) : remarkField ? (
+              <div className="text-xs text-muted-foreground">
+                执行当前操作时会同步保存本工序备注。
+              </div>
+            ) : null}
           </>
         ) : null}
 
@@ -382,14 +405,15 @@ export const WorkOrderAssignmentPanel = ({
     setSelectedStage(detailQuery.data?.currentStage.process);
   }, [detailQuery.data, notificationId]);
 
-  const submitMutation = useMutation({
-    mutationFn: () =>
+  const assignmentMutation = useMutation({
+    mutationFn: (action: IWorkOrderAssignmentAction) =>
       submitNotificationWorkOrderAssignment({
         notificationId: notificationId!,
         submitNotificationWorkOrderAssignmentRo: {
+          action,
           remark,
-          piecework: piecework === '' ? undefined : Number(piecework),
-          attachments,
+          piecework: action === 'submit' && piecework !== '' ? Number(piecework) : undefined,
+          attachments: action === 'submit' ? attachments : undefined,
         },
       }).then((res) => res.data),
     onSuccess: async (data) => {
@@ -403,10 +427,10 @@ export const WorkOrderAssignmentPanel = ({
       setRemark(getCurrentRemark(data));
       setAttachments([]);
       setSelectedStage(data.currentStage.process);
-      toast.success('提交成功');
+      toast.success('操作成功');
     },
     onError: (error: unknown) => {
-      toast.error(error instanceof Error ? error.message : '提交失败');
+      toast.error(error instanceof Error ? error.message : '操作失败');
     },
   });
 
@@ -434,12 +458,34 @@ export const WorkOrderAssignmentPanel = ({
     ? `${getAssignedStageLabel(detail)}${getWorkOrderAssignmentTaskStateLabel(detail.taskState)}`
     : '';
   const isCurrentStage = selectedSection?.process === detail?.currentStage.process;
+  const currentStagePieceworkField = getStagePieceworkField(detail?.currentStage);
+  const currentStageArtifactField = getStageArtifactField(detail?.currentStage);
+  const currentStageProductionStatusField = getStageProductionStatusField(detail?.currentStage);
+  const currentStageInspectionStatusField = getStageInspectionStatusField(detail?.currentStage);
+  const isInspectionStage = Boolean(currentStageInspectionStatusField);
+  const supportsStart = Boolean(
+    currentStageProductionStatusField || currentStageInspectionStatusField
+  );
+  const supportsSubmit = Boolean(currentStagePieceworkField && currentStageArtifactField);
+  const canStart =
+    Boolean(detail) &&
+    isCurrentStage &&
+    supportsStart &&
+    detail.taskState === 'pending' &&
+    !assignmentMutation.isPending;
+  const canCheck =
+    Boolean(detail) &&
+    isCurrentStage &&
+    Boolean(currentStageInspectionStatusField) &&
+    detail.taskState === 'pending' &&
+    !assignmentMutation.isPending;
   const canSubmit =
     Boolean(detail) &&
     isCurrentStage &&
+    supportsSubmit &&
     detail.taskState !== 'expired' &&
     (piecework.trim().length > 0 || remark.trim().length > 0 || attachments.length > 0) &&
-    !submitMutation.isPending;
+    !assignmentMutation.isPending;
 
   return (
     <div className={cn('flex h-full min-h-0 flex-col overflow-hidden', className)}>
@@ -463,7 +509,14 @@ export const WorkOrderAssignmentPanel = ({
                 </div>
                 <div className="text-lg font-semibold text-foreground">
                   {selectedSection
-                    ? `${selectedSection.process}${isCurrentStage ? '作品提交' : '产物查看'}`
+                    ? `${selectedSection.process}${
+                        isCurrentStage
+                          ? getStagePieceworkField(selectedSection) &&
+                            getStageArtifactField(selectedSection)
+                            ? '作品提交'
+                            : '工序处理'
+                          : '工序查看'
+                      }`
                     : '作品提交'}
                 </div>
                 <div className="flex w-[84px] justify-end">
@@ -553,6 +606,10 @@ export const WorkOrderAssignmentPanel = ({
           emptyState ?? <div className="text-sm text-muted-foreground">请选择一个分配任务</div>
         ) : detailQuery.isLoading ? (
           <div className="text-sm text-muted-foreground">加载中…</div>
+        ) : detailQuery.error ? (
+          <div className="text-sm text-destructive">
+            {detailQuery.error instanceof Error ? detailQuery.error.message : '未获取到任务信息'}
+          </div>
         ) : !detail ? (
           <div className="text-sm text-muted-foreground">未获取到任务信息</div>
         ) : (
@@ -577,10 +634,37 @@ export const WorkOrderAssignmentPanel = ({
             关闭
           </Button>
         ) : null}
-        {notificationId ? (
-          <Button disabled={!canSubmit} onClick={() => submitMutation.mutate()}>
-            {submitMutation.isPending
-              ? '提交中…'
+        {notificationId && canStart ? (
+          <Button
+            variant="outline"
+            onClick={() => assignmentMutation.mutate('start')}
+            disabled={!canStart}
+          >
+            {isInspectionStage ? '开始检查' : '开始制作'}
+          </Button>
+        ) : null}
+        {notificationId && canCheck ? (
+          <Button
+            variant="outline"
+            onClick={() => assignmentMutation.mutate('checkOk')}
+            disabled={!canCheck}
+          >
+            检查OK
+          </Button>
+        ) : null}
+        {notificationId && canCheck ? (
+          <Button
+            variant="outline"
+            onClick={() => assignmentMutation.mutate('rework')}
+            disabled={!canCheck}
+          >
+            返修
+          </Button>
+        ) : null}
+        {notificationId && supportsSubmit ? (
+          <Button disabled={!canSubmit} onClick={() => assignmentMutation.mutate('submit')}>
+            {assignmentMutation.isPending
+              ? '处理中…'
               : detail?.taskState === 'submitted'
                 ? '再次提交'
                 : '提交'}

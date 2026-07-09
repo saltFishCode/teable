@@ -9,6 +9,7 @@ import {
   convertField,
   createField,
   duplicateTable,
+  getTableById,
   getUserCollaborators,
   getFields,
   getRecords,
@@ -75,6 +76,7 @@ interface IFieldInsertionDiff {
   name: string;
   typeLabel: string;
   positionLabel: string;
+  orderIndex: number;
 }
 
 interface IFieldMismatchDiff {
@@ -406,6 +408,7 @@ const buildMissingFieldDiffs = (
       name: field.name,
       typeLabel: getFieldTypeLabel(field.type),
       positionLabel,
+      orderIndex: insertIndex,
     });
     return result;
   }, []);
@@ -683,6 +686,11 @@ export const TableTemplateUpdateDialog = ({
     queryFn: async () => (await getFields(selectedTemplateId)).data,
     enabled: open && Boolean(selectedTemplateId),
   });
+  const currentTableQuery = useQuery({
+    queryKey: ['table-template-update', 'current-table', baseId, tableId],
+    queryFn: async () => (await getTableById(baseId, tableId)).data,
+    enabled: open && Boolean(baseId) && Boolean(tableId),
+  });
 
   const missingFieldDiffs = useMemo(
     () => buildMissingFieldDiffs(currentFieldsQuery.data, templateFieldsQuery.data),
@@ -868,7 +876,15 @@ export const TableTemplateUpdateDialog = ({
         if (!templateField) {
           throw new Error(`模板字段不存在：${diff.name}`);
         }
-        await createField(tableId, buildCreateFieldRo(templateField));
+        const fieldRo = buildCreateFieldRo(templateField);
+        const defaultViewId = currentTableQuery.data?.defaultViewId;
+        if (defaultViewId) {
+          fieldRo.order = {
+            viewId: defaultViewId,
+            orderIndex: diff.orderIndex,
+          };
+        }
+        await createField(tableId, fieldRo);
       }
 
       for (const diff of executionFieldMismatchDiffs) {

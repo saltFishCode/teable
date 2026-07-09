@@ -2,6 +2,9 @@ import { Injectable } from '@nestjs/common';
 import {
   FieldKeyType,
   HttpErrorCode,
+  NotificationSeverityEnum,
+  NotificationTypeEnum,
+  generateNotificationId,
   type IAttachmentCellValue,
   type IAttachmentCellValueRo,
   type FieldType,
@@ -18,6 +21,12 @@ import { FieldOpenApiService } from '../field/open-api/field-open-api.service';
 import { RecordOpenApiService } from '../record/open-api/record-open-api.service';
 import { RecordService } from '../record/record.service';
 import {
+  canStageStart,
+  canStageSubmit,
+  type IInspectionWorkOrderStage,
+  type IStartableWorkOrderStage,
+  type ISubmittableWorkOrderStage,
+  isInspectionStage,
   PRODUCTION_TEMPLATE_PROJECT_FIELD_NAME,
   PRODUCTION_TEMPLATE_SHOT_NO_FIELD_NAME,
   WORK_ORDER_STAGES,
@@ -65,6 +74,7 @@ type IResolvedAssignment = {
   };
   context: IWorkOrderAssignmentContext;
   effectiveTaskState: IWorkOrderAssignmentTaskState;
+  baseId: string;
   tableName: string;
   record: {
     id: string;
@@ -84,6 +94,8 @@ type IResolvedAssignment = {
 
 const workOrderAssignmentKind = 'workOrderAssignment';
 const workOrderSubmittedStatus = '已提交';
+const workOrderCheckOkStatus = '检查ok';
+const workOrderReworkStatus = '返修中';
 
 @Injectable()
 export class WorkOrderAssignmentNotificationService {
@@ -112,24 +124,82 @@ export class WorkOrderAssignmentNotificationService {
       throw new CustomHttpException('当前分配已失效，无法提交', HttpErrorCode.RESTRICTED_RESOURCE);
     }
 
-    const nextArtifacts = this.mergeAttachments(
-      resolved.existingArtifacts,
-      submitRo.attachments ?? []
-    );
     const now = new Date().toISOString();
-    const stageValues: Record<string, unknown> = {
-      [resolved.stage.pieceworkFieldName]:
-        submitRo.piecework ??
-        this.toNumber(resolved.record.fields[resolved.stage.pieceworkFieldName]),
-      [resolved.stage.artifactFieldName]: nextArtifacts,
-      [resolved.stage.dueFieldName]: now,
-      [resolved.stage.productionStatusFieldName]: workOrderSubmittedStatus,
-    };
+    const action = submitRo.action ?? 'submit';
+    const stageValues: Record<string, unknown> = {};
+    let nextPendingStage: IWorkOrderStage | undefined;
+    let previousPendingStage: IWorkOrderStage | undefined;
+    let notifyProducer = false;
+    let nextTaskState: IWorkOrderAssignmentTaskState = 'pending';
+    let markRead = false;
+
     if (
       submitRo.remark !== undefined &&
-      resolved.currentStage.fields.some((field) => field.name === resolved.stage.remarkFieldName)
+      this.hasStageField(resolved.currentStage, resolved.stage.remarkFieldName)
     ) {
-      stageValues[resolved.stage.remarkFieldName] = submitRo.remark;
+      stageValues[resolved.stage.remarkFieldName!] = submitRo.remark;
+    }
+
+    switch (action) {
+      case 'start':
+        this.assertStartableStage(resolved.stage);
+        stageValues[this.getStartStatusFieldName(resolved.stage)] = resolved.stage.startStatus;
+        break;
+      case 'checkOk':
+        this.assertInspectionStage(resolved.stage);
+        this.assertStageFieldExists(
+          resolved.currentStage,
+          resolved.stage.inspectionStatusFieldName
+        );
+        stageValues[resolved.stage.inspectionStatusFieldName] = workOrderCheckOkStatus;
+        notifyProducer = true;
+        nextTaskState = 'submitted';
+        markRead = true;
+        break;
+      case 'rework':
+        this.assertInspectionStage(resolved.stage);
+        this.assertStageFieldExists(
+          resolved.currentStage,
+          resolved.stage.inspectionStatusFieldName
+        );
+        previousPendingStage = this.getPreviousStage(resolved.stage);
+        if (!previousPendingStage) {
+          throw new CustomHttpException(
+            `工序「${resolved.stage.stageName}」缺少返修目标工序`,
+            HttpErrorCode.VALIDATION_ERROR
+          );
+        }
+        if (!previousPendingStage.productionStatusFieldName) {
+          throw new CustomHttpException(
+            `工序「${previousPendingStage.stageName}」缺少返修状态字段`,
+            HttpErrorCode.VALIDATION_ERROR
+          );
+        }
+        stageValues[resolved.stage.inspectionStatusFieldName] = workOrderReworkStatus;
+        stageValues[previousPendingStage.productionStatusFieldName] = workOrderReworkStatus;
+        nextTaskState = 'submitted';
+        markRead = true;
+        break;
+      case 'submit':
+      default: {
+        this.assertSubmittableStage(resolved.stage);
+        const nextArtifacts = this.mergeAttachments(
+          resolved.existingArtifacts,
+          submitRo.attachments ?? []
+        );
+        stageValues[resolved.stage.pieceworkFieldName] =
+          submitRo.piecework ??
+          this.toNumber(resolved.record.fields[resolved.stage.pieceworkFieldName]);
+        stageValues[resolved.stage.artifactFieldName] = nextArtifacts;
+        stageValues[resolved.stage.dueFieldName] = now;
+        if (resolved.stage.productionStatusFieldName) {
+          stageValues[resolved.stage.productionStatusFieldName] = workOrderSubmittedStatus;
+        }
+        nextPendingStage = this.getNextStage(resolved.stage);
+        nextTaskState = 'submitted';
+        markRead = true;
+        break;
+      }
     }
 
     await this.recordOpenApiService.updateRecord(
@@ -142,11 +212,43 @@ export class WorkOrderAssignmentNotificationService {
       }
     );
 
-    await this.updateAssignmentNotificationContext(resolved.notification, {
-      taskState: 'submitted',
-      taskStateTime: now,
-      isRead: true,
-    });
+    if (markRead || nextTaskState !== 'pending') {
+      await this.updateAssignmentNotificationContext(resolved.notification, {
+        taskState: nextTaskState,
+        taskStateTime: now,
+        isRead: markRead,
+      });
+    }
+
+    if (action === 'submit' && nextPendingStage) {
+      await this.notifyStageAssignee(
+        resolved,
+        nextPendingStage,
+        `${resolved.stage.stageName} 已提交`,
+        now
+      );
+    }
+
+    if (notifyProducer) {
+      const producerStage = WORK_ORDER_STAGES.find((stage) => stage.stageName === '制片');
+      if (producerStage) {
+        await this.notifyStageAssignee(
+          resolved,
+          producerStage,
+          `${resolved.stage.stageName} ${workOrderCheckOkStatus}`,
+          now
+        );
+      }
+    }
+
+    if (action === 'rework' && previousPendingStage) {
+      await this.notifyStageAssignee(
+        resolved,
+        previousPendingStage,
+        `${resolved.stage.stageName} ${workOrderReworkStatus}`,
+        now
+      );
+    }
 
     return this.getAssignment(userId, notificationId);
   }
@@ -169,7 +271,7 @@ export class WorkOrderAssignmentNotificationService {
       ),
       this.prismaService.tableMeta.findUnique({
         where: { id: context.tableId },
-        select: { name: true },
+        select: { baseId: true, name: true },
       }),
       notification.fromUserId
         ? this.prismaService.user.findUnique({
@@ -181,10 +283,14 @@ export class WorkOrderAssignmentNotificationService {
 
     const fieldMap = new Map(fields.map((field) => [field.name, field]));
     this.assertAssignmentField(fieldMap, stage.personFieldName);
-    this.assertAssignmentField(fieldMap, stage.pieceworkFieldName);
-    this.assertAssignmentField(fieldMap, stage.artifactFieldName);
-    this.assertAssignmentField(fieldMap, stage.dueFieldName);
-    this.assertAssignmentField(fieldMap, stage.productionStatusFieldName);
+    if (canStageSubmit(stage)) {
+      this.assertAssignmentField(fieldMap, stage.pieceworkFieldName);
+      this.assertAssignmentField(fieldMap, stage.artifactFieldName);
+      this.assertAssignmentField(fieldMap, stage.dueFieldName);
+    }
+    if (stage.productionStatusFieldName) {
+      this.assertAssignmentField(fieldMap, stage.productionStatusFieldName);
+    }
 
     const assigneeIds = this.getUserIds(record.fields[stage.personFieldName]);
     const effectiveTaskState: IWorkOrderAssignmentTaskState = assigneeIds.includes(userId)
@@ -219,6 +325,7 @@ export class WorkOrderAssignmentNotificationService {
         taskStateTime,
       },
       effectiveTaskState,
+      baseId: tableMeta?.baseId ?? '',
       tableName: tableMeta?.name ?? '',
       record: {
         id: record.id,
@@ -228,7 +335,9 @@ export class WorkOrderAssignmentNotificationService {
       currentStage,
       previousStages,
       allStages,
-      existingArtifacts: this.getAttachmentValue(record.fields[stage.artifactFieldName]),
+      existingArtifacts: stage.artifactFieldName
+        ? this.getAttachmentValue(record.fields[stage.artifactFieldName])
+        : [],
       assigner: assigner
         ? {
             id: assigner.id,
@@ -317,8 +426,79 @@ export class WorkOrderAssignmentNotificationService {
     return stage;
   }
 
+  private assertInspectionStage(
+    stage: IWorkOrderStage
+  ): asserts stage is IInspectionWorkOrderStage {
+    if (!isInspectionStage(stage)) {
+      throw new CustomHttpException(
+        `工序「${stage.stageName}」不支持检查结果操作`,
+        HttpErrorCode.VALIDATION_ERROR
+      );
+    }
+  }
+
+  private assertSubmittableStage(
+    stage: IWorkOrderStage
+  ): asserts stage is ISubmittableWorkOrderStage {
+    if (!canStageSubmit(stage)) {
+      throw new CustomHttpException(
+        `工序「${stage.stageName}」不支持提交操作`,
+        HttpErrorCode.VALIDATION_ERROR
+      );
+    }
+  }
+
+  private assertStartableStage(stage: IWorkOrderStage): asserts stage is IStartableWorkOrderStage {
+    if (!canStageStart(stage)) {
+      throw new CustomHttpException(
+        `工序「${stage.stageName}」不支持开始操作`,
+        HttpErrorCode.VALIDATION_ERROR
+      );
+    }
+  }
+
+  private getStageIndex(stage: IWorkOrderStage) {
+    return WORK_ORDER_STAGES.findIndex((item) => item.stageName === stage.stageName);
+  }
+
+  private getNextStage(stage: IWorkOrderStage) {
+    const index = this.getStageIndex(stage);
+    return index >= 0 ? WORK_ORDER_STAGES[index + 1] : undefined;
+  }
+
+  private getPreviousStage(stage: IWorkOrderStage) {
+    const index = this.getStageIndex(stage);
+    return index > 0 ? WORK_ORDER_STAGES[index - 1] : undefined;
+  }
+
+  private getStartStatusFieldName(stage: IWorkOrderStage) {
+    if (stage.inspectionStatusFieldName) {
+      return stage.inspectionStatusFieldName;
+    }
+    if (stage.productionStatusFieldName) {
+      return stage.productionStatusFieldName;
+    }
+    throw new CustomHttpException(
+      `工序「${stage.stageName}」缺少开始状态字段`,
+      HttpErrorCode.VALIDATION_ERROR
+    );
+  }
+
   private assertAssignmentField(fieldMap: Map<string, IFieldVo>, fieldName: string) {
     if (!fieldMap.has(fieldName)) {
+      throw new CustomHttpException(
+        `源表缺少必要字段「${fieldName}」，请先执行模板更新`,
+        HttpErrorCode.VALIDATION_ERROR
+      );
+    }
+  }
+
+  private hasStageField(section: IAssignmentSection, fieldName?: string): fieldName is string {
+    return Boolean(fieldName && section.fields.some((field) => field.name === fieldName));
+  }
+
+  private assertStageFieldExists(section: IAssignmentSection, fieldName?: string) {
+    if (!this.hasStageField(section, fieldName)) {
       throw new CustomHttpException(
         `源表缺少必要字段「${fieldName}」，请先执行模板更新`,
         HttpErrorCode.VALIDATION_ERROR
@@ -344,7 +524,8 @@ export class WorkOrderAssignmentNotificationService {
           value: recordFields[field.name],
           editable:
             field.name === currentStage.pieceworkFieldName ||
-            field.name === currentStage.artifactFieldName,
+            field.name === currentStage.artifactFieldName ||
+            field.name === currentStage.remarkFieldName,
         })),
     };
   }
@@ -368,6 +549,133 @@ export class WorkOrderAssignmentNotificationService {
 
   private getAttachmentValue(value: unknown): IAttachmentCellValue {
     return Array.isArray(value) ? (value as IAttachmentCellValue) : [];
+  }
+
+  private buildAssignmentMessageI18n(
+    tableId: string,
+    recordId: string,
+    stage: IWorkOrderStage,
+    assignedAt: string,
+    taskState: IWorkOrderAssignmentTaskState,
+    taskStateTime: string
+  ) {
+    return JSON.stringify({
+      context: {
+        kind: workOrderAssignmentKind,
+        tableId,
+        recordId,
+        process: stage.stageName,
+        fieldName: stage.personFieldName,
+        assignedAt,
+        taskState,
+        taskStateTime,
+      } satisfies IWorkOrderAssignmentContext,
+    });
+  }
+
+  private async findLatestAssignmentNotification(
+    toUserId: string,
+    tableId: string,
+    recordId: string,
+    stage: IWorkOrderStage
+  ) {
+    return this.prismaService.notification.findFirst({
+      where: {
+        toUserId,
+        AND: [
+          { messageI18n: { contains: `"kind":"${workOrderAssignmentKind}"` } },
+          { messageI18n: { contains: `"tableId":"${tableId}"` } },
+          { messageI18n: { contains: `"recordId":"${recordId}"` } },
+          { messageI18n: { contains: `"process":"${stage.stageName}"` } },
+        ],
+      },
+      orderBy: { createdTime: 'desc' },
+      select: { id: true },
+    });
+  }
+
+  private async upsertAssignmentNotification(params: {
+    fromUserId: string;
+    toUserId: string;
+    tableId: string;
+    baseId: string;
+    recordId: string;
+    stage: IWorkOrderStage;
+    message: string;
+    assignedAt: string;
+    taskState: IWorkOrderAssignmentTaskState;
+    taskStateTime: string;
+  }) {
+    const messageI18n = this.buildAssignmentMessageI18n(
+      params.tableId,
+      params.recordId,
+      params.stage,
+      params.assignedAt,
+      params.taskState,
+      params.taskStateTime
+    );
+    const existing = await this.findLatestAssignmentNotification(
+      params.toUserId,
+      params.tableId,
+      params.recordId,
+      params.stage
+    );
+
+    if (existing) {
+      await this.prismaService.notification.updateMany({
+        where: { id: existing.id },
+        data: {
+          fromUserId: params.fromUserId,
+          message: params.message,
+          messageI18n,
+          isRead: false,
+          createdBy: params.fromUserId,
+          createdTime: new Date(params.taskStateTime),
+        },
+      });
+      return;
+    }
+
+    await this.prismaService.notification.create({
+      data: {
+        id: generateNotificationId(),
+        fromUserId: params.fromUserId,
+        toUserId: params.toUserId,
+        type: NotificationTypeEnum.CollaboratorCellTag,
+        message: params.message,
+        messageI18n,
+        severity: NotificationSeverityEnum.Info,
+        urlPath: `/base/${params.baseId}/table/${params.tableId}?recordId=${params.recordId}`,
+        isRead: false,
+        createdBy: params.fromUserId,
+        createdTime: new Date(params.taskStateTime),
+      },
+    });
+  }
+
+  private async notifyStageAssignee(
+    resolved: IResolvedAssignment,
+    stage: IWorkOrderStage,
+    message: string,
+    assignedAt: string
+  ) {
+    const assignee = this.pickSingleUser(resolved.record.fields[stage.personFieldName]);
+    if (!assignee?.id) {
+      return;
+    }
+
+    await this.upsertAssignmentNotification({
+      fromUserId: resolved.notification.toUserId,
+      toUserId: assignee.id,
+      tableId: resolved.context.tableId,
+      baseId: resolved.baseId,
+      recordId: resolved.context.recordId,
+      stage,
+      message,
+      assignedAt,
+      taskState: 'pending',
+      taskStateTime: assignedAt,
+    });
   }
 
   private mergeAttachments(

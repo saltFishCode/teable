@@ -12,6 +12,7 @@ import { TableOpenApiService } from '../table/open-api/table-open-api.service';
 import type { IWorkOrderStage } from './form-submission-schema';
 import {
   buildWorkOrderTemplateColumns,
+  canStageSubmit,
   PRODUCTION_TEMPLATE_CATEGORY_FIELD_NAME,
   PRODUCTION_TEMPLATE_DISPATCH_DATE_FIELD_NAME,
   PRODUCTION_TEMPLATE_EPISODE_FIELD_NAME,
@@ -83,7 +84,7 @@ export interface IWorkOrderInitColumnsResult {
 export interface IWorkOrderTableValidation {
   tableId: string;
   name: string;
-  // 是否符合制片模板（必需基础字段齐 + ≥1 组「工序人员+个人计件」）
+  // 是否符合制片模板（必需基础字段齐 + ≥1 组工序人员字段）
   isValid: boolean;
   missingRequiredFields: string[];
   matchedStageCount: number;
@@ -116,19 +117,21 @@ export class FormSubmissionService {
       const missingRequiredFields = WORK_ORDER_REQUIRED_BASE_FIELDS.filter(
         (name) => !fieldNames.has(name)
       );
-      const matchedStages = WORK_ORDER_STAGES.filter(
-        (stage) => fieldNames.has(stage.personFieldName) && fieldNames.has(stage.pieceworkFieldName)
+      const matchedStages = WORK_ORDER_STAGES.filter((stage) =>
+        fieldNames.has(stage.personFieldName)
       );
       if (matchedStages.length === 0) {
-        missingRequiredFields.push('至少一组「人员 + 个人计件」字段');
+        missingRequiredFields.push('至少一组「工序人员」字段');
       }
       const availableDateFields = fields
         .filter((field) => field.type === FieldType.Date)
         .map((field) => field.name);
-      const missingTemplateColumns = WORK_ORDER_STAGES.flatMap((stage) => [
-        stage.dueFieldName,
-        stage.artifactFieldName,
-      ]).filter((name) => !fieldNames.has(name));
+      const missingTemplateColumns = WORK_ORDER_STAGES.flatMap((stage) => {
+        const names = [stage.dueFieldName, stage.artifactFieldName].filter((name): name is string =>
+          Boolean(name)
+        );
+        return names.filter((name) => !fieldNames.has(name));
+      });
 
       results.push({
         tableId: table.id,
@@ -269,7 +272,7 @@ export class FormSubmissionService {
 
     return {
       tableName,
-      stages: WORK_ORDER_STAGES.map((stage) => stage.stageName),
+      stages: WORK_ORDER_STAGES.filter(canStageSubmit).map((stage) => stage.stageName),
       projects: sortedList(projects),
       datesByProject: datesByProjectObj,
       shotsByProjectDate: shotsByProjectDateObj,
@@ -302,7 +305,10 @@ export class FormSubmissionService {
       stageStatus[stage.stageName] = {
         persons,
         hasEmptySlot,
-        remark: emptySlot ? this.toText(emptySlot.fields[stage.remarkFieldName]) : '',
+        remark:
+          emptySlot && stage.remarkFieldName
+            ? this.toText(emptySlot.fields[stage.remarkFieldName])
+            : '',
       };
     }
 
@@ -322,6 +328,12 @@ export class FormSubmissionService {
   // 核心提交：定位行 → 该工序人员为空则行更新、非空则行新增；人员/纳期由服务端强制写入。
   async submit(ro: IWorkOrderSubmitRo): Promise<IWorkOrderSubmitResult> {
     const stage = this.resolveStage(ro.process);
+    if (!canStageSubmit(stage)) {
+      throw new CustomHttpException(
+        `工序「${stage.stageName}」不支持普通提交，请使用分配流程处理`,
+        HttpErrorCode.VALIDATION_ERROR
+      );
+    }
     const fieldNames = await this.getFieldNames(ro.tableId);
     this.assertField(fieldNames, PRODUCTION_TEMPLATE_SHOT_NO_FIELD_NAME);
     this.assertField(fieldNames, stage.personFieldName);
@@ -353,7 +365,7 @@ export class FormSubmissionService {
       [stage.dueFieldName]: new Date().toISOString(),
       [stage.artifactFieldName]: ro.attachments ?? [],
     };
-    if (ro.remark !== undefined && fieldNames.has(stage.remarkFieldName)) {
+    if (ro.remark !== undefined && stage.remarkFieldName && fieldNames.has(stage.remarkFieldName)) {
       stageValues[stage.remarkFieldName] = ro.remark;
     }
 
@@ -404,7 +416,7 @@ export class FormSubmissionService {
     };
   }
 
-  // 「初始化模板列」：给制片模板每工序补建「纳期」(日期)+「产物」(附件)，共 12 列。幂等：已存在跳过。
+  // 「初始化模板列」：给真实提交工序补建「纳期」(日期)+「产物」(附件)。幂等：已存在跳过。
   async initTemplateColumns(tableId: string): Promise<IWorkOrderInitColumnsResult> {
     const columns = buildWorkOrderTemplateColumns();
     const before = await this.getFieldNames(tableId);
