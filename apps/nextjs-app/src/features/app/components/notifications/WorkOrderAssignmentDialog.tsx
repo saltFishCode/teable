@@ -514,8 +514,8 @@ export const WorkOrderAssignmentPanel = ({
                           ? getStagePieceworkField(selectedSection) &&
                             getStageArtifactField(selectedSection)
                             ? '作品提交'
-                            : '工序处理'
-                          : '工序查看'
+                            : ''
+                          : ''
                       }`
                     : '作品提交'}
                 </div>
