@@ -35,6 +35,7 @@ export class ExportOpenApiService {
       projection,
       ignoreViewQuery,
       columnMeta: queryColumnMeta,
+      summaryFieldId,
     } = query ?? {};
     let count = 0;
     let isOver = false;
@@ -133,6 +134,10 @@ export class ExportOpenApiService {
       ])
     );
 
+    // \u5E95\u90E8\u603B\u91D1\u989D\u884C(issue #122):summaryFieldId \u547D\u4E2D\u5BFC\u51FA\u5217\u65F6,\u7D2F\u8BA1\u5176\u6570\u503C\u5E76\u5728\u6D41\u672B\u5C3E\u8FFD\u52A0\u4E00\u884C\u6C47\u603B\u3002
+    const summaryFieldName = this.resolveSummaryFieldName(headers, summaryFieldId);
+    let summaryTotal = 0;
+
     // add BOM to make sure the csv file can be opened correctly in excel
     csvStream.push('\uFEFF');
     csvStream.push(headerData);
@@ -156,6 +161,13 @@ export class ExportOpenApiService {
 
         if (records.length === 0) {
           isOver = true;
+          this.pushSummaryFooter(
+            csvStream,
+            headers.length,
+            headersInfoMap,
+            summaryFieldName,
+            summaryTotal
+          );
           // end the stream
           csvStream.push(null);
           this.exportTracing?.setExportAttributes({ rows: count });
@@ -172,6 +184,7 @@ export class ExportOpenApiService {
             const recordsArr = Array.from({ length: headers.length });
             for (const [key, value] of Object.entries(fields)) {
               const { index: hIndex, type, fieldInstance } = headersInfoMap.get(key) ?? {};
+              summaryTotal += this.sumIfSummaryField(summaryFieldName, key, value);
               if (hIndex !== undefined && type !== undefined) {
                 const finalValue =
                   type === FieldType.Attachment
@@ -199,6 +212,51 @@ export class ExportOpenApiService {
         errorType: (e as Error)?.name ?? 'unknown',
       });
     }
+  }
+
+  // 底部总金额(issue #122)三件套:解析列名 / 累计数值 / 追加汇总行,拆小函数以控制主流程圈复杂度。
+  private resolveSummaryFieldName(
+    headers: IFieldVo[],
+    summaryFieldId?: string
+  ): string | undefined {
+    if (!summaryFieldId) {
+      return undefined;
+    }
+    return headers.find((header) => header.id === summaryFieldId)?.name;
+  }
+
+  private sumIfSummaryField(
+    summaryFieldName: string | undefined,
+    key: string,
+    value: unknown
+  ): number {
+    if (!summaryFieldName || key !== summaryFieldName) {
+      return 0;
+    }
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? numeric : 0;
+  }
+
+  private pushSummaryFooter(
+    csvStream: Readable,
+    headerCount: number,
+    headersInfoMap: Map<
+      string,
+      { index: number; type: unknown; fieldInstance: ReturnType<typeof createFieldInstanceByVo> }
+    >,
+    summaryFieldName: string | undefined,
+    summaryTotal: number
+  ): void {
+    const summaryInfo = summaryFieldName ? headersInfoMap.get(summaryFieldName) : undefined;
+    if (!summaryInfo) {
+      return;
+    }
+    const footerArr: unknown[] = Array.from({ length: headerCount });
+    footerArr[0] = '总金额';
+    footerArr[summaryInfo.index] =
+      summaryInfo.fieldInstance?.cellValue2String(summaryTotal) ?? String(summaryTotal);
+    csvStream.push('\r\n');
+    csvStream.push(Papa.unparse([footerArr]));
   }
 
   /**

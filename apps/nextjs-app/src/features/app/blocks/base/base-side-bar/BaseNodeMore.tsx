@@ -47,7 +47,7 @@ import { useBaseResource } from '@/features/app/hooks/useBaseResource';
 import { useSetting } from '@/features/app/hooks/useSetting';
 import { tableConfig } from '@/features/i18n/table.config';
 import { LoginAppWarning } from '../../../components/LoginAppWarning';
-import { useDownload } from '../../../hooks/useDownLoad';
+import { buildTableCsvExportUrl, triggerCsvDownload } from '../../../utils/csv-export';
 import { TableImport } from '../../import-table';
 import { useTableHref } from '../../table-list/useTableHref';
 import { TableTrash } from '../../trash/components/TableTrash';
@@ -459,7 +459,10 @@ export const TableOperation = (props: IBaseNodeMoreProps) => {
   const [templateUpdateDialogOpen, setTemplateUpdateDialogOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const table = useMemo(() => tables.find((t) => t.id === resourceId), [tables, resourceId]);
-  const { trigger } = useDownload({ downloadUrl: `/api/export/${resourceId}`, key: 'table' });
+  // 按视图导出(issue #122):取该表首个 grid 视图 + 自动附带总金额字段
+  const exportCsv = () => {
+    void buildTableCsvExportUrl(resourceId).then(triggerCsvDownload);
+  };
 
   const defaultTableName = useMemo(
     () =>
@@ -665,7 +668,7 @@ export const TableOperation = (props: IBaseNodeMoreProps) => {
           <ListMenuItem
             icon={<Download className="size-4" />}
             label={t('table:import.menu.downAsCsv')}
-            onClick={() => trigger?.()}
+            onClick={exportCsv}
           />
         )}
         {menuPermission.importTable && (
@@ -794,7 +797,7 @@ export const TableOperation = (props: IBaseNodeMoreProps) => {
             menuPermission.exportTable && <DropdownMenuSeparator />}
 
           {menuPermission.exportTable && (
-            <DropdownMenuItem onClick={() => trigger?.()}>
+            <DropdownMenuItem onClick={exportCsv}>
               <Download className="mr-2 size-4" />
               {t('table:import.menu.downAsCsv')}
             </DropdownMenuItem>

@@ -4,6 +4,7 @@ import { Lock, Share2, Star, Trash } from '@teable/icons';
 import { BaseNodeResourceType, duplicateView } from '@teable/openapi';
 import {
   useBaseId,
+  useFields,
   useIsReadOnlyPreview,
   usePersonalView,
   useTableId,
@@ -28,6 +29,7 @@ import { useTranslation } from 'next-i18next';
 import { useState, useRef, Fragment, useEffect, useMemo } from 'react';
 import { useShareUrlPrefix } from '@/features/app/context/ShareContext';
 import { useIsInIframe } from '@/features/app/hooks/useIsInIframe';
+import { findExportSummaryFieldId } from '@/features/app/utils/csv-export';
 import { useDownload } from '../../../hooks/useDownLoad';
 import { getNodeUrl } from '../../base/base-node/hooks';
 import { usePinMap } from '../../space/usePinMap';
@@ -82,16 +84,24 @@ export const ViewListItem: React.FC<IProps> = ({ view, removable, isActive, onEd
       }
     },
   });
+  const fields = useFields();
+  // 导出底部总金额(issue #122):当前表有 合计金额/金额（元） 列时自动附带
+  const summaryFieldId = useMemo(() => findExportSummaryFieldId(fields), [fields]);
+
   const downloadUrl = useMemo(() => {
     const { ignoreViewQuery, filter, orderBy, groupBy, projection } = personalViewCommonQuery || {};
+    const summaryQuery = summaryFieldId ? `&summaryFieldId=${summaryFieldId}` : '';
 
-    if (!ignoreViewQuery) {
-      return `/api/export/${tableId}?viewId=${viewData?.id}`;
+    // 修既有 bug:导出「被右键的这个视图」(view.id)而非当前激活视图;
+    // 个人视图参数只属于激活视图,右键非激活视图时走普通按视图导出。
+    if (!ignoreViewQuery || view.id !== viewData?.id) {
+      return `/api/export/${tableId}?viewId=${view.id}${summaryQuery}`;
     }
 
     const params = new URLSearchParams();
     params.set('viewId', viewData?.id ?? '');
     params.set('ignoreViewQuery', 'true');
+    summaryFieldId && params.set('summaryFieldId', summaryFieldId);
 
     filter && params.set('filter', JSON.stringify(filter));
     orderBy && !viewData?.sort?.manualSort && params.set('orderBy', JSON.stringify(orderBy));
@@ -111,7 +121,9 @@ export const ViewListItem: React.FC<IProps> = ({ view, removable, isActive, onEd
     return `/api/export/${tableId}?${params.toString()}`;
   }, [
     personalViewCommonQuery,
+    summaryFieldId,
     tableId,
+    view.id,
     viewData?.columnMeta,
     viewData?.id,
     viewData?.sort?.manualSort,

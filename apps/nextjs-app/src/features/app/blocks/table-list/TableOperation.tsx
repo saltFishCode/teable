@@ -27,7 +27,7 @@ import { useRouter } from 'next/router';
 import { useTranslation } from 'next-i18next';
 import React, { useMemo, useState } from 'react';
 import { tableConfig } from '@/features/i18n/table.config';
-import { useDownload } from '../../hooks/useDownLoad';
+import { buildTableCsvExportUrl, triggerCsvDownload } from '../../utils/csv-export';
 import { TableImport } from '../import-table';
 
 interface ITableOperationProps {
@@ -51,7 +51,10 @@ export const TableOperation = (props: ITableOperationProps) => {
   const queryClient = useQueryClient();
   const { baseId, tableId: routerTableId } = router.query;
   const { t } = useTranslation(tableConfig.i18nNamespaces);
-  const { trigger } = useDownload({ downloadUrl: `/api/export/${table.id}`, key: 'table' });
+  // 按视图导出(issue #122):取该表首个 grid 视图 + 自动附带总金额字段
+  const exportCsv = () => {
+    void buildTableCsvExportUrl(table.id).then(triggerCsvDownload);
+  };
 
   const defaultTableName = useMemo(
     () =>
@@ -149,11 +152,7 @@ export const TableOperation = (props: ITableOperationProps) => {
             </DropdownMenuItem>
           )}
           {menuPermission.exportTable && (
-            <DropdownMenuItem
-              onClick={() => {
-                trigger?.();
-              }}
-            >
+            <DropdownMenuItem onClick={exportCsv}>
               <Export className="mr-2 size-4" />
               {t('table:import.menu.downAsCsv')}
             </DropdownMenuItem>

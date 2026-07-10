@@ -249,6 +249,18 @@ const createPriceField = (name: string): IFieldRo => ({
   },
 });
 
+// 查价必需列(与后端 price-list-schema.ts 对齐):选作「单价来源」的表缺这些列时前端提示。
+export const PRICE_LIST_REQUIRED_FIELD_NAMES: string[] = [
+  '项目名',
+  '镜头号',
+  '一原单价',
+  '一原作监单价',
+  '二原单价',
+  '二原作监单价',
+  '动画单价',
+  '上色单价',
+];
+
 // 「价目表」(清算空间默认模板,issue #113):镜头号留空 = 项目默认价行,非空 = 该镜头特例价行;
 // 6 个单价列与请款表单价列逐字同名。作为可见表直接建在 Base 根节点,供财务直接维护。
 export const buildPriceListTemplateFields = (): IFieldRo[] => [

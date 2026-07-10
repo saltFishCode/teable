@@ -48,6 +48,7 @@ import {
   buildProductionBillingBaseFields,
   buildProductionBillingTotalFormulaFieldRo,
   PRODUCTION_BILLING_CATEGORY_FIELD_NAME,
+  PRODUCTION_BILLING_DEFAULT_VISIBLE_FIELD_NAMES,
   PRODUCTION_BILLING_DISPATCH_DATE_FIELD_NAME,
   PRODUCTION_BILLING_EPISODE_FIELD_NAME,
   PRODUCTION_BILLING_PRIMARY_FIELD_NAME,
@@ -977,7 +978,8 @@ export class StatsService {
     ]);
   }
 
-  // 视图按镜头号分组；各工序数量列 + 合计金额开 Sum 统计(明细保留可展开核查，求和交给分组)。
+  // 默认视图(issue #122,对齐请款表格式.xlsx):按项目名分组;可见列按 xlsx 顺序排 0..N,
+  // 其余列排后并默认隐藏(数据仍生成);各工序数量列 + 合计金额开 Sum 统计(求和交给分组)。
   private async applyProductionBillingGrouping(
     tableId: string,
     defaultViewId: string | undefined,
@@ -988,26 +990,49 @@ export class StatsService {
     }
 
     const fieldIdByName = new Map(fields.map((field) => [field.name, field.id]));
-    const shotFieldId = fieldIdByName.get(PRODUCTION_BILLING_PRIMARY_FIELD_NAME);
-    if (!shotFieldId) {
-      return;
+    const projectFieldId = fieldIdByName.get(PRODUCTION_BILLING_PROJECT_FIELD_NAME);
+    if (projectFieldId) {
+      await this.viewOpenApiService.setViewProperty(tableId, defaultViewId, 'group', [
+        { fieldId: projectFieldId, order: 'asc' },
+      ]);
     }
 
-    await this.viewOpenApiService.setViewProperty(tableId, defaultViewId, 'group', [
-      { fieldId: shotFieldId, order: 'asc' },
-    ]);
-
-    const sumFieldNames = [
+    const sumFieldNames = new Set([
       ...PRODUCTION_BILLING_STAGES.map((stage) => stage.countFieldName),
       PRODUCTION_BILLING_TOTAL_AMOUNT_FIELD_NAME,
-    ];
-    const columnMeta = sumFieldNames
-      .map((name) => fieldIdByName.get(name))
-      .filter((id): id is string => Boolean(id))
-      .map((fieldId) => ({
-        fieldId,
-        columnMeta: { statisticFunc: StatisticsFunc.Sum },
-      }));
+    ]);
+    const visibleNameSet = new Set(PRODUCTION_BILLING_DEFAULT_VISIBLE_FIELD_NAMES);
+    const columnMeta: {
+      fieldId: string;
+      columnMeta: { order: number; hidden?: boolean; statisticFunc?: StatisticsFunc };
+    }[] = [];
+    let order = 0;
+    // 可见列:按 xlsx 顺序;主字段(镜头号)可排任意位置,teable 不强制第一列。
+    for (const name of PRODUCTION_BILLING_DEFAULT_VISIBLE_FIELD_NAMES) {
+      const fieldId = fieldIdByName.get(name);
+      if (fieldId) {
+        columnMeta.push({
+          fieldId,
+          columnMeta: {
+            order: order++,
+            ...(sumFieldNames.has(name) ? { statisticFunc: StatisticsFunc.Sum } : {}),
+          },
+        });
+      }
+    }
+    // 其余列(序号/集数/一原系列):排在可见列后,默认隐藏。
+    for (const field of fields) {
+      if (!visibleNameSet.has(field.name)) {
+        columnMeta.push({
+          fieldId: field.id,
+          columnMeta: {
+            order: order++,
+            hidden: true,
+            ...(sumFieldNames.has(field.name) ? { statisticFunc: StatisticsFunc.Sum } : {}),
+          },
+        });
+      }
+    }
     if (columnMeta.length > 0) {
       await this.viewOpenApiService.updateViewColumnMeta(tableId, defaultViewId, columnMeta);
     }

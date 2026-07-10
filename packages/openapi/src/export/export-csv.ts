@@ -42,6 +42,10 @@ export const exportCsvRoSchema = exportCsvQuerySchema
         description:
           'When ignoreViewQuery is true, use this columnMeta to sort fields by order. Format: { fieldId: { order: number } }',
       }),
+    summaryFieldId: z.string().startsWith(IdPrefix.Field).optional().meta({
+      description:
+        'Append a bottom total row that sums this field. Ignored when the field is not among the exported columns.',
+    }),
   });
 
 export type IExportCsvRo = z.infer<typeof exportCsvRoSchema>;

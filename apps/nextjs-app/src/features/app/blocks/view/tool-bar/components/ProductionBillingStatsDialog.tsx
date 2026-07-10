@@ -5,6 +5,7 @@ import {
   BaseNodeResourceType,
   getBaseList,
   getBaseNodeTree,
+  getFields,
   getSpaceList,
   getTableList,
 } from '@teable/openapi';
@@ -48,6 +49,7 @@ import { useRouter } from 'next/router';
 import { useContext, useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_PRICE_LIST_TABLE_NAME,
+  PRICE_LIST_REQUIRED_FIELD_NAMES,
   SETTLEMENT_SPACE_NAME_PREFIX,
   SINGLE_TABLE_TEMPLATE_FOLDER_NAME,
 } from '@/features/app/blocks/base/base-side-bar/singleTableTemplate';
@@ -95,10 +97,11 @@ interface IProductionBillingSummary {
   priceUnmatched: number;
 }
 
-interface ILocatedPriceTable {
+interface IPriceTableOption {
   baseId: string;
   baseName: string;
   tableId: string;
+  tableName: string;
 }
 
 interface ISpaceItem {
@@ -112,6 +115,7 @@ interface IBaseItem {
 }
 
 const NO_DATE_FILTER_VALUE = '__no_date_filter__';
+const NO_PRICE_TABLE_VALUE = '__no_price_table__';
 const DATE_PICKER_LOCAL_MAP = {
   zh: zhCN,
   en: enUS,
@@ -143,7 +147,10 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
   const [dateTo, setDateTo] = useState('');
   const [isLoadingSources, setIsLoadingSources] = useState(false);
   const [isLoadingTargetBases, setIsLoadingTargetBases] = useState(false);
-  const [priceTable, setPriceTable] = useState<ILocatedPriceTable | null>(null);
+  // 单价来源可选择(issue #122):候选=目标空间内全部表,默认自动选中定位到的「价目表」。
+  const [priceTableOptions, setPriceTableOptions] = useState<IPriceTableOption[]>([]);
+  const [priceTableKey, setPriceTableKey] = useState<string>(NO_PRICE_TABLE_VALUE);
+  const [priceTableMissingFields, setPriceTableMissingFields] = useState<string[]>([]);
   const [isLocatingPriceTable, setIsLocatingPriceTable] = useState(false);
 
   const loadSourceTables = async (nextSourceSpaceId: string) => {
@@ -315,37 +322,46 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
     void loadTargetBases(targetSpaceId);
   }, [open, targetSpaceId]);
 
-  // 定位价目表(issue #113):在目标空间各数据库内按表名找「价目表」,优先目标数据库(D3)。
+  // 单价来源候选(issue #113/#122):收集目标空间内全部表(优先目标数据库),默认自动选中
+  // 第一张名为「价目表」的表;也可手动换成任意表或「不使用」。
   useEffect(() => {
     if (!open || !targetSpaceId || targetBases.length === 0) {
-      setPriceTable(null);
+      setPriceTableOptions([]);
+      setPriceTableKey(NO_PRICE_TABLE_VALUE);
       return;
     }
 
     let cancelled = false;
-    const locatePriceTable = async () => {
+    const locatePriceTables = async () => {
       setIsLocatingPriceTable(true);
       try {
         const orderedBases = [...targetBases].sort(
           (a, b) => Number(b.id === targetBaseId) - Number(a.id === targetBaseId)
         );
+        const options: IPriceTableOption[] = [];
         for (const baseItem of orderedBases) {
           const { data: tableList } = await getTableList(baseItem.id);
           if (cancelled) {
             return;
           }
-          const found = tableList.find(
-            (tableItem) => tableItem.name === DEFAULT_PRICE_LIST_TABLE_NAME
-          );
-          if (found) {
-            setPriceTable({ baseId: baseItem.id, baseName: baseItem.name, tableId: found.id });
-            return;
-          }
+          tableList.forEach((tableItem) => {
+            options.push({
+              baseId: baseItem.id,
+              baseName: baseItem.name,
+              tableId: tableItem.id,
+              tableName: tableItem.name,
+            });
+          });
         }
-        setPriceTable(null);
+        setPriceTableOptions(options);
+        const located = options.find(
+          (option) => option.tableName === DEFAULT_PRICE_LIST_TABLE_NAME
+        );
+        setPriceTableKey(located ? `${located.baseId}:${located.tableId}` : NO_PRICE_TABLE_VALUE);
       } catch {
         if (!cancelled) {
-          setPriceTable(null);
+          setPriceTableOptions([]);
+          setPriceTableKey(NO_PRICE_TABLE_VALUE);
         }
       } finally {
         if (!cancelled) {
@@ -353,11 +369,46 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
         }
       }
     };
-    void locatePriceTable();
+    void locatePriceTables();
     return () => {
       cancelled = true;
     };
   }, [open, targetSpaceId, targetBases, targetBaseId]);
+
+  const selectedPriceTable = useMemo(
+    () =>
+      priceTableOptions.find((option) => `${option.baseId}:${option.tableId}` === priceTableKey) ??
+      null,
+    [priceTableOptions, priceTableKey]
+  );
+
+  // 选中的单价来源表即时校验必需列,缺列黄字提示(不阻塞,后端生成时仍兜底校验)。
+  useEffect(() => {
+    if (!selectedPriceTable) {
+      setPriceTableMissingFields([]);
+      return;
+    }
+
+    let cancelled = false;
+    void getFields(selectedPriceTable.tableId)
+      .then((res) => {
+        if (cancelled) {
+          return;
+        }
+        const fieldNames = new Set(res.data.map((field) => field.name));
+        setPriceTableMissingFields(
+          PRICE_LIST_REQUIRED_FIELD_NAMES.filter((name) => !fieldNames.has(name))
+        );
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPriceTableMissingFields([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedPriceTable]);
 
   const selectedSourceTables = useMemo(() => {
     const selected = new Set(selectedTableKeys);
@@ -409,6 +460,10 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
   const selectedTargetSpace = useMemo(
     () => availableSpaces.find((space) => space.id === targetSpaceId),
     [availableSpaces, targetSpaceId]
+  );
+  const selectedSourceSpace = useMemo(
+    () => availableSpaces.find((space) => space.id === sourceSpaceId),
+    [availableSpaces, sourceSpaceId]
   );
 
   const validTableCount = useMemo(
@@ -490,8 +545,8 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
           dateFieldName: dateFieldName || undefined,
           dateFrom: dateFrom || undefined,
           dateTo: dateTo || undefined,
-          priceTable: priceTable
-            ? { baseId: priceTable.baseId, tableId: priceTable.tableId }
+          priceTable: selectedPriceTable
+            ? { baseId: selectedPriceTable.baseId, tableId: selectedPriceTable.tableId }
             : undefined,
         }
       );
@@ -694,18 +749,43 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
                 </div>
                 <div className="grid gap-2">
                   <Label>单价来源</Label>
-                  {isLocatingPriceTable ? (
-                    <div className="rounded-md border border-dashed p-2.5 text-xs text-muted-foreground">
-                      正在定位价目表...
-                    </div>
-                  ) : priceTable ? (
-                    <div className="rounded-md border border-emerald-200 bg-emerald-50 p-2.5 text-xs leading-5 text-emerald-800">
-                      ✓ 已定位：{priceTable.baseName} / {DEFAULT_PRICE_LIST_TABLE_NAME}
-                      <div>生成时按 镜头号 → 项目名 自动填入各工序单价，查不到留空</div>
-                    </div>
+                  <Select
+                    value={priceTableKey}
+                    onValueChange={setPriceTableKey}
+                    disabled={isLocatingPriceTable}
+                  >
+                    <SelectTrigger className="bg-background">
+                      <SelectValue
+                        placeholder={
+                          isLocatingPriceTable ? '正在定位价目表...' : '请选择单价来源表'
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_PRICE_TABLE_VALUE}>不使用（单价留空）</SelectItem>
+                      {priceTableOptions.map((option) => (
+                        <SelectItem
+                          key={`${option.baseId}:${option.tableId}`}
+                          value={`${option.baseId}:${option.tableId}`}
+                        >
+                          {option.baseName} / {option.tableName}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {selectedPriceTable ? (
+                    priceTableMissingFields.length > 0 ? (
+                      <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs leading-5 text-amber-800">
+                        该表缺少查价必需列：{priceTableMissingFields.join('、')}，生成时将报错。
+                      </div>
+                    ) : (
+                      <div className="rounded-md border border-emerald-200 bg-emerald-50 p-2.5 text-xs leading-5 text-emerald-800">
+                        ✓ 必需列齐全，生成时按 镜头号 → 项目名 自动填入各工序单价，查不到留空
+                      </div>
+                    )
                   ) : (
-                    <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs leading-5 text-amber-800">
-                      未在目标空间找到「价目表」：单价将全部留空，可生成后手动补填。可先在清算空间的数据库中建好「价目表」再试。
+                    <div className="rounded-md border border-dashed p-2.5 text-xs leading-5 text-muted-foreground">
+                      不查价：6 个单价列全部留空，可生成后手动补填。
                     </div>
                   )}
                 </div>
@@ -754,7 +834,6 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
               <div className="flex items-center justify-between gap-3">
                 <div className="text-sm font-medium">来源数据库与表格</div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span>仅来源当前空间</span>
                   {
                     <>
                       <span>
@@ -774,6 +853,25 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
                   }
                 </div>
               </div>
+              <div className="grid max-w-xs gap-2">
+                <Label>来源空间</Label>
+                <Select
+                  value={sourceSpaceId}
+                  onValueChange={setSourceSpaceId}
+                  disabled={availableSpaces.length === 0 || isLoadingSources}
+                >
+                  <SelectTrigger className="bg-background">
+                    <SelectValue placeholder="请选择来源空间" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableSpaces.map((space) => (
+                      <SelectItem key={space.id} value={space.id}>
+                        {space.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
               <ScrollArea className="min-h-0 flex-1 rounded-md border">
                 <div className="space-y-3 p-3">
@@ -785,7 +883,9 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
 
                   {!isLoadingSources && visibleSourceBases.length === 0 && (
                     <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-                      当前空间下没有可用数据库或表格。
+                      {selectedSourceSpace?.name
+                        ? `“${selectedSourceSpace.name}”下没有可用数据库或表格。`
+                        : '所选来源空间下没有可用数据库或表格。'}
                     </div>
                   )}
 

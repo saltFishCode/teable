@@ -338,6 +338,10 @@ export const OutsourceMonthlyListStatsDialog: React.FC<IOutsourceMonthlyListStat
     () => availableSpaces.find((space) => space.id === targetSpaceId),
     [availableSpaces, targetSpaceId]
   );
+  const selectedSourceSpace = useMemo(
+    () => availableSpaces.find((space) => space.id === sourceSpaceId),
+    [availableSpaces, sourceSpaceId]
+  );
 
   const validTableCount = useMemo(
     () =>
@@ -645,7 +649,6 @@ export const OutsourceMonthlyListStatsDialog: React.FC<IOutsourceMonthlyListStat
               <div className="flex items-center justify-between gap-3">
                 <div className="text-sm font-medium">来源数据库与表格</div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span>仅来源当前空间</span>
                   {
                     <>
                       <span>
@@ -665,6 +668,25 @@ export const OutsourceMonthlyListStatsDialog: React.FC<IOutsourceMonthlyListStat
                   }
                 </div>
               </div>
+              <div className="grid max-w-xs gap-2">
+                <Label>来源空间</Label>
+                <Select
+                  value={sourceSpaceId}
+                  onValueChange={setSourceSpaceId}
+                  disabled={availableSpaces.length === 0 || isLoadingSources}
+                >
+                  <SelectTrigger className="bg-background">
+                    <SelectValue placeholder="请选择来源空间" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableSpaces.map((space) => (
+                      <SelectItem key={space.id} value={space.id}>
+                        {space.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
               <ScrollArea className="min-h-0 flex-1 rounded-md border">
                 <div className="space-y-3 p-3">
@@ -676,7 +698,9 @@ export const OutsourceMonthlyListStatsDialog: React.FC<IOutsourceMonthlyListStat
 
                   {!isLoadingSources && visibleSourceBases.length === 0 && (
                     <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-                      当前空间下没有可用数据库或表格。
+                      {selectedSourceSpace?.name
+                        ? `“${selectedSourceSpace.name}”下没有可用数据库或表格。`
+                        : '所选来源空间下没有可用数据库或表格。'}
                     </div>
                   )}
 
