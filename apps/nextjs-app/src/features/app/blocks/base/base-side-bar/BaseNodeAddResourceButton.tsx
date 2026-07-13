@@ -21,7 +21,8 @@ import { useState } from 'react';
 import { TableImport } from '../../import-table';
 import { useDefaultFields } from '../../table-list/useAddTable';
 import { BaseNodeResourceIconMap, ROOT_ID } from '../base-node/hooks';
-import type { SingleTableTemplateItem } from './singleTableTemplate';
+import type { IBuiltinSingleTableTemplate, SingleTableTemplateItem } from './singleTableTemplate';
+import { BUILTIN_SINGLE_TABLE_TEMPLATES } from './singleTableTemplate';
 
 interface BaseNodeAddResourceButtonProps {
   parentId?: string;
@@ -34,6 +35,7 @@ interface BaseNodeAddResourceButtonProps {
   singleTableTemplates?: SingleTableTemplateItem[];
   onCreateSingleTableTemplate?: () => Promise<void>;
   onCreateTableFromTemplate?: (template: SingleTableTemplateItem) => Promise<void>;
+  onCreateTableFromBuiltinTemplate?: (template: IBuiltinSingleTableTemplate) => Promise<void>;
   children: React.ReactNode;
 }
 
@@ -48,6 +50,7 @@ export const BaseNodeAddResourceButton = (props: BaseNodeAddResourceButtonProps)
     canCreateWorkflow,
     canCreateApp,
     singleTableTemplates = [],
+    onCreateTableFromBuiltinTemplate,
     onCreateSingleTableTemplate,
     onCreateTableFromTemplate,
   } = props;
@@ -103,22 +106,34 @@ export const BaseNodeAddResourceButton = (props: BaseNodeAddResourceButtonProps)
             </div>
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="max-h-72 w-64 overflow-y-auto">
-            {singleTableTemplates.length ? (
-              singleTableTemplates.map((template) => (
-                <DropdownMenuItem
-                  key={template.nodeId}
-                  onClick={() => {
-                    void onCreateTableFromTemplate?.(template);
-                  }}
-                >
-                  <span className="truncate" title={template.name}>
-                    {template.name}
-                  </span>
-                </DropdownMenuItem>
-              ))
-            ) : (
-              <DropdownMenuItem disabled>{singleTableTemplateText.empty}</DropdownMenuItem>
-            )}
+            {/* issue #145 图二:文件夹内模板 + 缺席的内置模板(制片/价目)都在子菜单里 */}
+            {singleTableTemplates.map((template) => (
+              <DropdownMenuItem
+                key={template.nodeId}
+                onClick={() => {
+                  void onCreateTableFromTemplate?.(template);
+                }}
+              >
+                <span className="truncate" title={template.name}>
+                  {template.name}
+                </span>
+              </DropdownMenuItem>
+            ))}
+            {BUILTIN_SINGLE_TABLE_TEMPLATES.filter(
+              (builtin) =>
+                !singleTableTemplates.some((template) => template.name === builtin.templateName)
+            ).map((builtin) => (
+              <DropdownMenuItem
+                key={builtin.key}
+                onClick={() => {
+                  void onCreateTableFromBuiltinTemplate?.(builtin);
+                }}
+              >
+                <span className="truncate" title={builtin.templateName}>
+                  {builtin.templateName}
+                </span>
+              </DropdownMenuItem>
+            ))}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         <DropdownMenuSeparator />

@@ -92,9 +92,10 @@ interface IProductionBillingSummary {
   selectedTableCount: number;
   generatedRowCount: number;
   sourceRecordCount: number;
-  priceMatchedByShot: number;
-  priceMatchedByProject: number;
+  priceMatched: number;
+  priceMatchedFallback: number;
   priceUnmatched: number;
+  priceSameTimeConflicts: number;
 }
 
 interface IPriceTableOption {
@@ -557,12 +558,17 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
         queryClient.invalidateQueries({ queryKey: ReactQueryKeys.base(targetBaseId) }),
         queryClient.invalidateQueries({ queryKey: ReactQueryKeys.baseNodeTree(targetBaseId) }),
       ]);
-      // 传了价目表才展示匹配统计(未传时三项均为 0)。
-      const priceMatchedTotal =
-        data.priceMatchedByShot + data.priceMatchedByProject + data.priceUnmatched;
+      // 传了价目表才展示匹配统计(未传时全为 0)。issue #145 口径:命中定价/其中兜底/未匹配。
+      const priceMatchedTotal = data.priceMatched + data.priceUnmatched;
+      const fallbackHint =
+        data.priceMatchedFallback > 0 ? `（其中兜底 ${data.priceMatchedFallback} 行）` : '';
+      const conflictHint =
+        data.priceSameTimeConflicts > 0
+          ? `；价目表同刻重复定价 ${data.priceSameTimeConflicts} 处，已取后建行`
+          : '';
       const priceSummary =
         priceMatchedTotal > 0
-          ? `；单价匹配：按镜头号 ${data.priceMatchedByShot} 行 / 按项目 ${data.priceMatchedByProject} 行 / 未匹配 ${data.priceUnmatched} 行`
+          ? `；单价匹配：命中定价 ${data.priceMatched} 行${fallbackHint} / 未匹配 ${data.priceUnmatched} 行${conflictHint}`
           : '';
       toast.success(
         `请款表生成完成：写入 ${data.targetTableName}，共 ${data.generatedRowCount} 行，来自 ${data.selectedTableCount} 张表 / ${data.sourceRecordCount} 条源记录${priceSummary}`
@@ -674,8 +680,8 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
             <AlertDescription className="space-y-2 text-sm leading-6">
               <p>
                 将选中的符合制片模板要求的表按镜头明细生成请款表（一镜头一行）；各工序卡数 / 张数
-                来自源表，单价自动从清算空间「价目表」按 镜头号 → 项目名
-                读取（查不到留空人工填），合计金额自动计算。
+                来自源表，单价自动从清算空间「价目表」按 项目 × 定价下发时间区间
+                读取（镜头下发时间落在哪个定价区间取哪个价，查不到留空人工填），合计金额自动计算。
               </p>
             </AlertDescription>
           </Alert>
@@ -780,7 +786,8 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
                       </div>
                     ) : (
                       <div className="rounded-md border border-emerald-200 bg-emerald-50 p-2.5 text-xs leading-5 text-emerald-800">
-                        ✓ 必需列齐全，生成时按 镜头号 → 项目名 自动填入各工序单价，查不到留空
+                        ✓ 必需列齐全，生成时按 项目 × 定价下发时间区间
+                        自动填入各工序单价，查不到留空
                       </div>
                     )
                   ) : (

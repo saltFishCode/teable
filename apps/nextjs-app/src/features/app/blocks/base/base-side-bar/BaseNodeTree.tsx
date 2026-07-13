@@ -32,7 +32,16 @@ import {
 } from '@teable/ui-lib/base/headless-tree';
 import type { DragTarget, ItemInstance } from '@teable/ui-lib/base/headless-tree';
 import AddBoldIcon from '@teable/ui-lib/icons/app/add-bold.svg';
-import { Button, cn, Input, Skeleton } from '@teable/ui-lib/shadcn';
+import {
+  Button,
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Input,
+  Skeleton,
+} from '@teable/ui-lib/shadcn';
 import { ScrollArea, ScrollBar } from '@teable/ui-lib/shadcn/ui/scroll-area';
 import {
   Tooltip,
@@ -83,14 +92,17 @@ import { BaseNodeAddResourceButton } from './BaseNodeAddResourceButton';
 import { BaseNodeMore } from './BaseNodeMore';
 import { BaseNodeShareIndicator, useSharedNodeIds } from './BaseNodeShareIndicator';
 import { BaseNodeStarButton } from './BaseNodeStarButton';
+import type { IBuiltinSingleTableTemplate } from './singleTableTemplate';
 import {
   AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY,
   buildPriceListTemplateFields,
   buildProductionTemplateFields,
+  BUILTIN_SINGLE_TABLE_TEMPLATES,
   PRODUCTION_TEMPLATE_FROZEN_COLUMN_COUNT,
   PRODUCTION_TEMPLATE_FROZEN_FIELD_NAME,
   buildProductionTemplateViews,
   DEFAULT_PRICE_LIST_TABLE_NAME,
+  DEFAULT_PRICE_LIST_TEMPLATE_NAME,
   DEFAULT_PRODUCTION_TEMPLATE_NAME,
   getSingleTableTemplateFolder,
   getSingleTableTemplateItems,
@@ -98,6 +110,37 @@ import {
   SINGLE_TABLE_TEMPLATE_FOLDER_NAME,
 } from './singleTableTemplate';
 import { TableTemplateUpdateDialog } from './TableTemplateUpdateDialog';
+
+// issue #145 图一:「添加默认模板」下拉(制片/价目内置模板任选加入);抽成模块级组件控制
+// BaseNodeTree 组件圈复杂度(sonarjs ≤15)。
+const AddDefaultTemplateDropdown = (props: {
+  label: string;
+  missingTemplates: IBuiltinSingleTableTemplate[];
+  onAdd: (template: IBuiltinSingleTableTemplate) => Promise<void>;
+}) => {
+  const { label, missingTemplates, onAdd } = props;
+  if (missingTemplates.length === 0) {
+    return null;
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="xs" className="flex-1 justify-start">
+          <Table2 className="size-4" />
+          <span className="truncate">{label}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        {missingTemplates.map((template) => (
+          <DropdownMenuItem key={template.key} onClick={() => void onAdd(template)}>
+            <Table2 className="mr-2 size-4" />
+            {template.templateName}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
 
 const INDENTATION_WIDTH = 24;
 const GROUP_ACTIVE_WIDTH_CLS =
@@ -529,6 +572,28 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
       singleTableTemplates.some((template) => template.name === DEFAULT_PRODUCTION_TEMPLATE_NAME),
     [singleTableTemplates]
   );
+  const hasDefaultPriceListTemplate = useMemo(
+    () =>
+      singleTableTemplates.some((template) => template.name === DEFAULT_PRICE_LIST_TEMPLATE_NAME),
+    [singleTableTemplates]
+  );
+  const hasDefaultPriceListTable = useMemo(
+    () => tables.some((table) => table.name === DEFAULT_PRICE_LIST_TABLE_NAME),
+    [tables]
+  );
+  // 清算空间的默认配置是否齐全(issue #145 D3):价目模板在文件夹 + 可见价目表都在。
+  const hasSettlementDefaults = useMemo(
+    () => hasDefaultPriceListTable && hasDefaultPriceListTemplate,
+    [hasDefaultPriceListTable, hasDefaultPriceListTemplate]
+  );
+  // 「添加默认模板」下拉候选(issue #145 图一):只列还没加入模板文件夹的内置模板。
+  const missingBuiltinTemplates = useMemo(
+    () =>
+      BUILTIN_SINGLE_TABLE_TEMPLATES.filter((template) =>
+        template.key === 'production' ? !hasDefaultProductionTemplate : !hasDefaultPriceListTemplate
+      ),
+    [hasDefaultPriceListTemplate, hasDefaultProductionTemplate]
+  );
   const hiddenTemplateNodeIds = useMemo(() => {
     const folderId = singleTableTemplateFolder?.id;
     if (!folderId) {
@@ -559,10 +624,6 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
     queryFn: () => getSpaceById(spaceId as string).then((res) => res.data),
     enabled: shouldAutoAddDefaultTemplate && Boolean(spaceId),
   });
-  const hasDefaultPriceListTable = useMemo(
-    () => tables.some((table) => table.name === DEFAULT_PRICE_LIST_TABLE_NAME),
-    [tables]
-  );
 
   const openTableResource = useCallback(
     (tableId: string) => {
@@ -692,7 +753,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
     ]
   );
 
-  // 清算空间默认模板:「价目表」直接建成 Base 根节点下的可见表(财务在此维护),不进模板文件夹。
+  // 清算空间可见「价目表」:建在 Base 根节点(财务在此维护实际价格)。
   const createDefaultPriceListTable = useCallback(async () => {
     await createTemplateNodeSilently({
       resourceType: BaseNodeResourceType.Table,
@@ -702,6 +763,73 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
       name: DEFAULT_PRICE_LIST_TABLE_NAME,
     });
   }, [createTemplateNodeSilently, tTable]);
+
+  // 「价目模板」入模板文件夹(issue #145 图一):与制片模板并列的内置单表模板。
+  const createDefaultPriceListTemplate = useCallback(
+    async (silent?: boolean) => {
+      const folder = await ensureSingleTableTemplateFolder(silent);
+      if (!folder) {
+        return;
+      }
+      const createNodeFn = silent ? createTemplateNodeSilently : curdHooks.createNode;
+      await createNodeFn({
+        resourceType: BaseNodeResourceType.Table,
+        parentId: folder.id,
+        fields: buildPriceListTemplateFields(),
+        views: [{ name: tTable('view.category.table'), type: ViewType.Grid }],
+        name: DEFAULT_PRICE_LIST_TEMPLATE_NAME,
+      });
+    },
+    [createTemplateNodeSilently, curdHooks, ensureSingleTableTemplateFolder, tTable]
+  );
+
+  // 「添加默认模板」下拉的分发(issue #145 图一):按内置模板注册表路由。
+  const addBuiltinTemplateToFolder = useCallback(
+    async (template: IBuiltinSingleTableTemplate) => {
+      if (template.key === 'production') {
+        await createDefaultProductionTemplate();
+        return;
+      }
+      await createDefaultPriceListTemplate();
+    },
+    [createDefaultPriceListTemplate, createDefaultProductionTemplate]
+  );
+
+  // 清算空间默认配置补齐(issue #145 D3):缺什么补什么,幂等。
+  const createSettlementDefaults = useCallback(async () => {
+    if (!hasDefaultPriceListTemplate) {
+      await createDefaultPriceListTemplate(true);
+    }
+    if (!hasDefaultPriceListTable) {
+      await createDefaultPriceListTable();
+    }
+  }, [
+    createDefaultPriceListTable,
+    createDefaultPriceListTemplate,
+    hasDefaultPriceListTable,
+    hasDefaultPriceListTemplate,
+  ]);
+
+  // 「从模板新增表」的内置模板路径(issue #145 图二):直接按内置字段定义建实际表。
+  const createTableFromBuiltinTemplate = useCallback(
+    async (template: IBuiltinSingleTableTemplate) => {
+      // 制片模板的冻结列由下方 applyProductionTemplateFreeze 单独处理,建表统一用 Grid 视图。
+      const node = await curdHooks.createNode({
+        resourceType: BaseNodeResourceType.Table,
+        parentId: cleanParentId(ROOT_ID),
+        fields: template.buildFields(),
+        views: [{ name: tTable('view.category.table'), type: ViewType.Grid }],
+        name: getUniqName(
+          template.createdTableName,
+          tables.map((table) => table.name)
+        ),
+      });
+      if (template.key === 'production' && node) {
+        await applyProductionTemplateFreeze(node);
+      }
+    },
+    [applyProductionTemplateFreeze, curdHooks, tTable, tables]
+  );
 
   useEffect(() => {
     if (!shouldAutoAddDefaultTemplate || isLoading || !canCreateTable) {
@@ -713,8 +841,9 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
       return;
     }
     const isSettlementSpace = templateSpace.name?.startsWith(SETTLEMENT_SPACE_NAME_PREFIX);
+    // 清算空间(issue #145 D3):价目模板入模板文件夹 + 可见价目表,两者齐全才算完成。
     const hasDefaultTemplate = isSettlementSpace
-      ? hasDefaultPriceListTable
+      ? hasSettlementDefaults
       : hasDefaultProductionTemplate;
 
     if (hasDefaultTemplate) {
@@ -728,7 +857,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
 
     autoCreateDefaultTemplateStateRef.current = 'pending';
     const createDefaultTemplate = isSettlementSpace
-      ? createDefaultPriceListTable
+      ? createSettlementDefaults
       : () => createDefaultProductionTemplate(true);
     void createDefaultTemplate()
       .then(() => {
@@ -739,10 +868,10 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
       });
   }, [
     canCreateTable,
-    createDefaultPriceListTable,
     createDefaultProductionTemplate,
-    hasDefaultPriceListTable,
+    createSettlementDefaults,
     hasDefaultProductionTemplate,
+    hasSettlementDefaults,
     isLoading,
     shouldAutoAddDefaultTemplate,
     templateSpace,
@@ -1390,19 +1519,11 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
                 </Button>,
                 singleTableTemplateText.newTemplateHint
               )}
-              {!hasDefaultProductionTemplate &&
-                renderTemplateTooltip(
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    className="flex-1 justify-start"
-                    onClick={() => void createDefaultProductionTemplate()}
-                  >
-                    <Table2 className="size-4" />
-                    <span className="truncate">{singleTableTemplateText.addDefaultTemplate}</span>
-                  </Button>,
-                  singleTableTemplateText.addDefaultTemplateHint
-                )}
+              <AddDefaultTemplateDropdown
+                label={singleTableTemplateText.addDefaultTemplate}
+                missingTemplates={missingBuiltinTemplates}
+                onAdd={addBuiltinTemplateToFolder}
+              />
             </div>
             {singleTableTemplates.length > 0 ? (
               <div className="flex flex-col gap-1">
@@ -1542,6 +1663,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
                     singleTableTemplates={singleTableTemplates}
                     onCreateSingleTableTemplate={createSingleTableTemplate}
                     onCreateTableFromTemplate={createTableFromSingleTemplate}
+                    onCreateTableFromBuiltinTemplate={createTableFromBuiltinTemplate}
                   >
                     <Button
                       variant={'outline'}

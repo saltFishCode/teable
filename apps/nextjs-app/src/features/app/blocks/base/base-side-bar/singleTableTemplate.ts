@@ -8,6 +8,8 @@ export const DEFAULT_PRODUCTION_TEMPLATE_NAME = '制片模板';
 // 清算空间(issue #113):空间名以此前缀开头即视为清算空间,默认模板换成「价目表」。
 export const SETTLEMENT_SPACE_NAME_PREFIX = '清算';
 export const DEFAULT_PRICE_LIST_TABLE_NAME = '价目表';
+// 价目模板(issue #145):模板文件夹内的模板表名;从模板建出的实际表默认叫「价目表」。
+export const DEFAULT_PRICE_LIST_TEMPLATE_NAME = '价目模板';
 export const PRODUCTION_TEMPLATE_FROZEN_COLUMN_COUNT = 6;
 export const PRODUCTION_TEMPLATE_FROZEN_FIELD_NAME = '镜头号';
 export const AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY = 'autoAddDefaultTemplate';
@@ -224,7 +226,7 @@ export const buildProductionTemplateFields = (): IFieldRo[] => [
   createProductionStatusField('色检状态'),
 
   createTextField('提交制片'),
-  createUserField('制片人员')
+  createUserField('制片人员'),
 ];
 
 export const buildProductionTemplateViews = (gridViewName: string) => [
@@ -250,9 +252,10 @@ const createPriceField = (name: string): IFieldRo => ({
 });
 
 // 查价必需列(与后端 price-list-schema.ts 对齐):选作「单价来源」的表缺这些列时前端提示。
+// issue #145:查价改为 项目 × 定价下发时间 区间取价,不再关联镜头号。
 export const PRICE_LIST_REQUIRED_FIELD_NAMES: string[] = [
   '项目名',
-  '镜头号',
+  '定价下发时间',
   '一原单价',
   '一原作监单价',
   '二原单价',
@@ -261,15 +264,15 @@ export const PRICE_LIST_REQUIRED_FIELD_NAMES: string[] = [
   '上色单价',
 ];
 
-// 「价目表」(清算空间默认模板,issue #113):镜头号留空 = 项目默认价行,非空 = 该镜头特例价行;
-// 6 个单价列与请款表单价列逐字同名。作为可见表直接建在 Base 根节点,供财务直接维护。
+// 「价目表」(issue #113 引入,#145 改版):行语义 = 项目 × 定价下发时间(一次调价一行);
+// 定价下发时间留空 = 兜底价(优先级最低)。6 个单价列与请款表单价列逐字同名。
 export const buildPriceListTemplateFields = (): IFieldRo[] => [
   {
     name: '项目名',
     type: FieldType.SingleLineText,
     isPrimary: true,
   } as IFieldRo,
-  createTextField('镜头号'),
+  createDateField('定价下发时间'),
   createPriceField('一原单价'),
   createPriceField('一原作监单价'),
   createPriceField('二原单价'),
@@ -277,4 +280,30 @@ export const buildPriceListTemplateFields = (): IFieldRo[] => [
   createPriceField('动画单价'),
   createPriceField('上色单价'),
   createLongTextField('备注'),
+];
+
+// 内置单表模板注册表(issue #145 图一/图二):「添加默认模板」下拉与「从模板新增表」子菜单
+// 共用这份定义;后续新增内置模板只需在此登记。
+export interface IBuiltinSingleTableTemplate {
+  key: 'production' | 'priceList';
+  // 模板文件夹内的模板表名(也是菜单项显示名)
+  templateName: string;
+  // 「从模板新增表」直接建出的实际表默认名
+  createdTableName: string;
+  buildFields: () => IFieldRo[];
+}
+
+export const BUILTIN_SINGLE_TABLE_TEMPLATES: IBuiltinSingleTableTemplate[] = [
+  {
+    key: 'production',
+    templateName: DEFAULT_PRODUCTION_TEMPLATE_NAME,
+    createdTableName: DEFAULT_PRODUCTION_TEMPLATE_NAME,
+    buildFields: buildProductionTemplateFields,
+  },
+  {
+    key: 'priceList',
+    templateName: DEFAULT_PRICE_LIST_TEMPLATE_NAME,
+    createdTableName: DEFAULT_PRICE_LIST_TABLE_NAME,
+    buildFields: buildPriceListTemplateFields,
+  },
 ];

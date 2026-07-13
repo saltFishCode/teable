@@ -43,7 +43,12 @@ import {
   OUTSOURCE_TEMPLATE_SHOT_NO_FIELD_NAME,
   OUTSOURCE_TEMPLATE_VOUCHER_FIELD_NAME,
 } from './outsource-monthly-list-schema';
-import { buildPriceBook, lookupPrices, PRICE_LIST_REQUIRED_FIELD_NAMES } from './price-list-schema';
+import {
+  buildPriceBook,
+  lookupPrices,
+  PRICE_LIST_REQUIRED_FIELD_NAMES,
+  toTimestamp,
+} from './price-list-schema';
 import {
   buildProductionBillingBaseFields,
   buildProductionBillingTotalFormulaFieldRo,
@@ -101,10 +106,13 @@ export interface IProductionBillingSummary {
   selectedTableCount: number;
   generatedRowCount: number;
   sourceRecordCount: number;
-  // 查价匹配统计(issue #113):未传价目表时全为 0。
-  priceMatchedByShot: number;
-  priceMatchedByProject: number;
+  // 查价匹配统计(issue #145 口径):未传价目表时全为 0。
+  priceMatched: number;
+  // priceMatched 中命中「兜底行」(定价下发时间为空)的行数
+  priceMatchedFallback: number;
   priceUnmatched: number;
+  // 价目表内同项目同一时刻重复定价的行数(取后建行生效)
+  priceSameTimeConflicts: number;
 }
 
 export interface IOutsourceMonthlyListSummary {
@@ -133,10 +141,12 @@ interface IProductionBillingRow {
   shotNo: string;
   project: string;
   dispatchDate: string;
+  // 下发日期的毫秒时间(issue #145 查价用);无/不可解析 = null。
+  dispatchTime: number | null;
   episode: string;
   category: string;
   counts: Record<string, number>;
-  // 查价结果(issue #113):按 stage.priceFieldName 存;整体缺席或缺某列 = 该单价格留空。
+  // 查价结果:按 stage.priceFieldName 存;整体缺席或缺某列 = 该单价格留空。
   prices?: Record<string, number>;
   remark: string;
 }
@@ -454,10 +464,10 @@ export class StatsService {
       dateFilter
     );
 
-    // 查价(issue #113):传了价目表则按 镜头号 → 项目名 优先级把 6 个单价填到行上,查不到留空。
+    // 查价(issue #145):传了价目表则按 项目 × 定价下发时间区间 把 6 个单价填到行上,查不到留空。
     const priceStats = input.priceTable
       ? await this.applyProductionBillingPrices(rows, input.priceTable)
-      : { priceMatchedByShot: 0, priceMatchedByProject: 0, priceUnmatched: 0 };
+      : { priceMatched: 0, priceMatchedFallback: 0, priceUnmatched: 0, priceSameTimeConflicts: 0 };
 
     // 「始终新建」：直接建一张新请款表。合计金额是公式列、要引用各工序数量/单价列 id，先建基础列再补公式列。
     const targetTable = await this.tableOpenApiService.createTable(baseId, {
@@ -898,6 +908,7 @@ export class StatsService {
           shotNo,
           project: this.toText(fields[PRODUCTION_TEMPLATE_PROJECT_FIELD_NAME]),
           dispatchDate: this.toText(fields[PRODUCTION_TEMPLATE_DISPATCH_DATE_FIELD_NAME]),
+          dispatchTime: toTimestamp(fields[PRODUCTION_TEMPLATE_DISPATCH_DATE_FIELD_NAME]),
           episode: this.parseEpisodeFromShotNo(shotNo),
           category: this.toText(fields[PRODUCTION_TEMPLATE_CATEGORY_FIELD_NAME]),
           counts,
@@ -914,15 +925,16 @@ export class StatsService {
     return { rows, sourceRecordCount };
   }
 
-  // 读价目表并给请款行填单价(issue #113)。缺必需列直接报错,避免静默生成全空单价;
-  // 查价优先级与列级不回退的口径见 price-list-schema.ts。
+  // 读价目表并给请款行填单价(issue #145)。缺必需列直接报错,避免静默生成全空单价;
+  // 区间取价/兜底/未匹配的口径见 price-list-schema.ts。
   private async applyProductionBillingPrices(
     rows: IProductionBillingRow[],
     priceTable: IMonthlyOutputSourceTableRo
   ): Promise<{
-    priceMatchedByShot: number;
-    priceMatchedByProject: number;
+    priceMatched: number;
+    priceMatchedFallback: number;
     priceUnmatched: number;
+    priceSameTimeConflicts: number;
   }> {
     const priceFields = await this.fieldOpenApiService.getFields(priceTable.tableId, {
       filterHidden: false,
@@ -941,23 +953,28 @@ export class StatsService {
     const priceRecords = await this.readAllRecords(priceTable.tableId);
     const priceBook = buildPriceBook(priceRecords);
 
-    let priceMatchedByShot = 0;
-    let priceMatchedByProject = 0;
+    let priceMatched = 0;
+    let priceMatchedFallback = 0;
     let priceUnmatched = 0;
     for (const row of rows) {
-      const result = lookupPrices(priceBook, row.shotNo, row.project);
-      if (result.source === 'shot') {
-        row.prices = result.prices;
-        priceMatchedByShot += 1;
-      } else if (result.source === 'project') {
-        row.prices = result.prices;
-        priceMatchedByProject += 1;
-      } else {
+      const result = lookupPrices(priceBook, row.project, row.dispatchTime);
+      if (result.source === 'none') {
         priceUnmatched += 1;
+        continue;
+      }
+      row.prices = result.prices;
+      priceMatched += 1;
+      if (result.source === 'fallback') {
+        priceMatchedFallback += 1;
       }
     }
 
-    return { priceMatchedByShot, priceMatchedByProject, priceUnmatched };
+    return {
+      priceMatched,
+      priceMatchedFallback,
+      priceUnmatched,
+      priceSameTimeConflicts: priceBook.sameTimeConflictCount,
+    };
   }
 
   // 集数从镜头号解析：取第 2 个「_」分隔段(如 DWs3_10_D002 → 10)；解析不出留空兜底。
