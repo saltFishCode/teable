@@ -111,6 +111,17 @@ const createUserField = (name: string): IFieldRo => ({
   },
 });
 
+// 审核人员(issue #159):与工人「X人员」不同,建成 shouldNotify:false —— 指派审核人员时
+// 不触发内置「你被加进单元格」通知;只在该工序「制作状态」变「已提交」时由后端监听器通知。
+const createReviewerField = (name: string): IFieldRo => ({
+  name,
+  type: FieldType.User,
+  options: {
+    isMultiple: false,
+    shouldNotify: false,
+  },
+});
+
 const default24HourDateFieldOptions: IFieldRo['options'] = {
   formatting: {
     ...defaultDatetimeFormatting,
@@ -158,6 +169,7 @@ export const buildProductionTemplateFields = (): IFieldRo[] => [
   createNumberField('一原卡数'),
   createTextField('一原等级'),
   createUserField('一原人员'),
+  createReviewerField('一原审核人员'),
   createLongTextField('一原备注'),
   createPieceworkField('一原个人计件'),
   createAttachmentField('一原产物'),
@@ -169,6 +181,7 @@ export const buildProductionTemplateFields = (): IFieldRo[] => [
   createNumberField('一原作监卡数'),
   createTextField('一原作监等级'),
   createUserField('一原作监人员'),
+  createReviewerField('一原作监审核人员'),
   createLongTextField('一原作监备注'),
   createPieceworkField('一原作监个人计件'),
   createAttachmentField('一原作监产物'),
@@ -179,6 +192,7 @@ export const buildProductionTemplateFields = (): IFieldRo[] => [
   createNumberField('二原卡数'),
   createTextField('二原等级'),
   createUserField('二原人员'),
+  createReviewerField('二原审核人员'),
   createLongTextField('二原备注'),
   createPieceworkField('二原个人计件'),
   createAttachmentField('二原产物'),
@@ -189,6 +203,7 @@ export const buildProductionTemplateFields = (): IFieldRo[] => [
   createNumberField('二原作监卡数'),
   createTextField('二原作监等级'),
   createUserField('二原作监人员'),
+  createReviewerField('二原作监审核人员'),
   createLongTextField('二原作监备注'),
   createPieceworkField('二原作监个人计件'),
   createAttachmentField('二原作监产物'),

@@ -30,6 +30,9 @@ export interface IWorkOrderStage {
   stageName: string;
   // {工序}人员（自动填当前登录用户名；判空决定行更新/行新增）
   personFieldName: string;
+  // {工序}审核人员（issue #159；仅一原→二原作监有）。该工序「制作状态」变「已提交」时通知此人；
+  // 字段以 shouldNotify:false 建立，指派本身不发通知。
+  reviewerFieldName?: string;
   // {工序}个人计件（仅对实际提交工序存在）
   pieceworkFieldName?: string;
   // {工序}备注（模板存在时可填写/修改）
@@ -67,6 +70,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
   {
     stageName: '一原',
     personFieldName: '一原人员',
+    reviewerFieldName: '一原审核人员',
     pieceworkFieldName: '一原个人计件',
     remarkFieldName: '一原备注',
     dueFieldName: '一原纳期',
@@ -78,6 +82,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
       '一原卡数',
       '一原等级',
       '一原人员',
+      '一原审核人员',
       '一原个人计件',
       '一原产物',
       '一原检查人员',
@@ -89,6 +94,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
   {
     stageName: '一原作监',
     personFieldName: '一原作监人员',
+    reviewerFieldName: '一原作监审核人员',
     pieceworkFieldName: '一原作监个人计件',
     remarkFieldName: '一原作监备注',
     dueFieldName: '一原作监纳期',
@@ -100,6 +106,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
       '一原作监卡数',
       '一原作监等级',
       '一原作监人员',
+      '一原作监审核人员',
       '一原作监个人计件',
       '一原作监产物',
       '一原作监制作状态',
@@ -110,6 +117,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
   {
     stageName: '二原',
     personFieldName: '二原人员',
+    reviewerFieldName: '二原审核人员',
     pieceworkFieldName: '二原个人计件',
     remarkFieldName: '二原备注',
     dueFieldName: '二原纳期',
@@ -121,6 +129,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
       '二原卡数',
       '二原等级',
       '二原人员',
+      '二原审核人员',
       '二原个人计件',
       '二原产物',
       '二原制作状态',
@@ -131,6 +140,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
   {
     stageName: '二原作监',
     personFieldName: '二原作监人员',
+    reviewerFieldName: '二原作监审核人员',
     pieceworkFieldName: '二原作监个人计件',
     remarkFieldName: '二原作监备注',
     dueFieldName: '二原作监纳期',
@@ -142,6 +152,7 @@ export const WORK_ORDER_STAGES: IWorkOrderStage[] = [
       '二原作监卡数',
       '二原作监等级',
       '二原作监人员',
+      '二原作监审核人员',
       '二原作监个人计件',
       '二原作监产物',
       '二原作监制作状态',
@@ -225,7 +236,11 @@ export const canStageStart = (stage: IWorkOrderStage): stage is IStartableWorkOr
 export const isInspectionStage = (stage: IWorkOrderStage): stage is IInspectionWorkOrderStage =>
   Boolean(stage.inspectionStatusFieldName);
 
-// 「初始化模板列」要补建的列：仅补真实提交工序需要的「纳期」(日期, 含时分) +「产物」(附件)。幂等：已存在则跳过。
+// 工序「制作状态」被置为此值时视为已提交（issue #159 审核通知的触发值）。
+export const WORK_ORDER_SUBMITTED_STATUS = '已提交';
+
+// 「初始化模板列」要补建的列：真实提交工序的「纳期」(日期, 含时分) +「产物」(附件)，
+// 以及审核工序的「审核人员」(成员, shouldNotify:false，issue #159)。幂等：已存在则跳过。
 export const buildWorkOrderTemplateColumns = (): IFieldRo[] =>
   WORK_ORDER_STAGES.flatMap((stage) => {
     const columns: IFieldRo[] = [];
@@ -242,6 +257,13 @@ export const buildWorkOrderTemplateColumns = (): IFieldRo[] =>
       columns.push({
         name: stage.artifactFieldName,
         type: FieldType.Attachment,
+      } as IFieldRo);
+    }
+    if (stage.reviewerFieldName) {
+      columns.push({
+        name: stage.reviewerFieldName,
+        type: FieldType.User,
+        options: { isMultiple: false, shouldNotify: false },
       } as IFieldRo);
     }
     return columns;
