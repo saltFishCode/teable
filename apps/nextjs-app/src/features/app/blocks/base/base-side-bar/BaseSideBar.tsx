@@ -16,7 +16,7 @@ export const BaseSideBar = (props: {
       <BasePageRouter />
       <div className="px-3">
         <BaseSidebarStatsGenerateButton />
-        <BaseSidebarFormSubmitButton />
+        {/* <BaseSidebarFormSubmitButton /> */}
       </div>
       {/* <TableList /> */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">

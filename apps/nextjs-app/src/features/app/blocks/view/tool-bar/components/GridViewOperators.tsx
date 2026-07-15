@@ -18,6 +18,7 @@ import { tableConfig } from '@/features/i18n/table.config';
 import { useGridSearchStore } from '../../grid/useGridSearchStore';
 import { useToolbarChange } from '../../hooks/useToolbarChange';
 import { ToolBarButton } from '../ToolBarButton';
+import { FillTemplateColumnsButton } from './FillTemplateColumnsButton';
 import { useToolBarStore } from './useToolBarStore';
 
 export const GridViewOperators: React.FC<{ disabled?: boolean }> = (props) => {
@@ -174,6 +175,8 @@ export const GridViewOperators: React.FC<{ disabled?: boolean }> = (props) => {
           </ToolBarButton>
         )}
       </RowHeight>
+      {/* 制片模板表专用：补全各工序缺失的 纳期/产物/审核人员 列（非模板表不显示）。 */}
+      <FillTemplateColumnsButton />
     </div>
   );
 };

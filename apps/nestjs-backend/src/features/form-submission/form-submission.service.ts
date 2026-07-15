@@ -127,8 +127,9 @@ export class FormSubmissionService {
         .filter((field) => field.type === FieldType.Date)
         .map((field) => field.name);
       const missingTemplateColumns = WORK_ORDER_STAGES.flatMap((stage) => {
-        const names = [stage.dueFieldName, stage.artifactFieldName].filter((name): name is string =>
-          Boolean(name)
+        // 与 buildWorkOrderTemplateColumns 保持一致：纳期 / 产物 / 审核人员(issue #159)。
+        const names = [stage.dueFieldName, stage.artifactFieldName, stage.reviewerFieldName].filter(
+          (name): name is string => Boolean(name)
         );
         return names.filter((name) => !fieldNames.has(name));
       });
