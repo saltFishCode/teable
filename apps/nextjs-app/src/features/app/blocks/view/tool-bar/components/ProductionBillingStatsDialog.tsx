@@ -2,7 +2,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Calendar as CalendarIcon, ChevronRight, Table2 } from '@teable/icons';
 import {
   axios,
-  BaseNodeResourceType,
   getBaseList,
   getBaseNodeTree,
   getFields,
@@ -49,9 +48,9 @@ import { useRouter } from 'next/router';
 import { useContext, useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_PRICE_LIST_TABLE_NAME,
+  getTemplateTableIds,
   PRICE_LIST_REQUIRED_FIELD_NAMES,
   SETTLEMENT_SPACE_NAME_PREFIX,
-  SINGLE_TABLE_TEMPLATE_FOLDER_NAME,
 } from '@/features/app/blocks/base/base-side-bar/singleTableTemplate';
 
 interface IProductionBillingStatsDialogProps {
@@ -170,27 +169,12 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
             getTableList(item.id),
             getBaseNodeTree(item.id).catch(() => undefined),
           ]);
-          const templateFolderId = nodeTree?.data.nodes.find(
-            (node) =>
-              node.resourceType === BaseNodeResourceType.Folder &&
-              node.parentId == null &&
-              node.resourceMeta.name === SINGLE_TABLE_TEMPLATE_FOLDER_NAME
-          )?.id;
-          const templateTableIds = new Set(
-            nodeTree?.data.nodes
-              .filter(
-                (node) =>
-                  node.resourceType === BaseNodeResourceType.Table &&
-                  node.parentId === templateFolderId
-              )
-              .map((node) => node.resourceId) ?? []
-          );
 
           return {
             baseId: item.id,
             baseName: item.name,
             tables: tableList.data,
-            templateTableIds,
+            templateTableIds: getTemplateTableIds(nodeTree?.data),
           };
         })
       );
@@ -325,6 +309,8 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
 
   // 单价来源候选(issue #113/#122):收集目标空间内全部表(优先目标数据库),默认自动选中
   // 第一张名为「价目表」的表;也可手动换成任意表或「不使用」。
+  // 模板表排除在外(issue #165):模板是空表、查出来的单价全是空,选它没有意义;
+  // 与隔壁「来源表」选择器口径一致(那边默认也不列模板)。
   useEffect(() => {
     if (!open || !targetSpaceId || targetBases.length === 0) {
       setPriceTableOptions([]);
@@ -341,11 +327,18 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
         );
         const options: IPriceTableOption[] = [];
         for (const baseItem of orderedBases) {
-          const { data: tableList } = await getTableList(baseItem.id);
+          const [{ data: tableList }, nodeTree] = await Promise.all([
+            getTableList(baseItem.id),
+            getBaseNodeTree(baseItem.id).catch(() => undefined),
+          ]);
           if (cancelled) {
             return;
           }
+          const templateTableIds = getTemplateTableIds(nodeTree?.data);
           tableList.forEach((tableItem) => {
+            if (templateTableIds.has(tableItem.id)) {
+              return;
+            }
             options.push({
               baseId: baseItem.id,
               baseName: baseItem.name,

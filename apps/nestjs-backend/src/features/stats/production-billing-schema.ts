@@ -79,8 +79,8 @@ export const buildProductionBillingBaseFields = (): IFieldRo[] => [
   { name: PRODUCTION_BILLING_REMARK_FIELD_NAME, type: FieldType.LongText },
 ];
 
-// 默认视图可见列及其顺序(issue #122,对齐「请款表格式.xlsx」):项目在前、只留 二原/动画/上色 三道工序。
-// 其余列(序号/集数/一原系列)仍然生成数据,只是默认隐藏、排在可见列之后,视图里随时可重新打开。
+// 默认视图哪些列可见(issue #122,对齐「请款表格式.xlsx」):项目在前、只留 二原/动画/上色 三道工序。
+// 其余列(序号/集数/一原系列)仍然生成数据,只是默认隐藏,视图里随时可重新打开。
 export const PRODUCTION_BILLING_DEFAULT_VISIBLE_FIELD_NAMES: string[] = [
   PRODUCTION_BILLING_PROJECT_FIELD_NAME,
   PRODUCTION_BILLING_DISPATCH_DATE_FIELD_NAME,
@@ -92,6 +92,25 @@ export const PRODUCTION_BILLING_DEFAULT_VISIBLE_FIELD_NAMES: string[] = [
   '二原单价',
   '动画单价',
   '上色单价',
+  PRODUCTION_BILLING_TOTAL_AMOUNT_FIELD_NAME,
+  PRODUCTION_BILLING_REMARK_FIELD_NAME,
+];
+
+// 默认视图列序(issue #165):全部列一次排定,与「可见」正交 —— 隐藏列也必须待在它本该在的位置。
+// 否则「按工序快捷显示/隐藏」(HideFields.tsx)只翻 hidden 标记、不动 order,放出来的
+// 一原卡数 会落在 备注 右边,而不是紧邻 二原卡数。
+// 去掉隐藏列后,剩下的相对顺序仍与 PRODUCTION_BILLING_DEFAULT_VISIBLE_FIELD_NAMES 一致(xlsx 零回归)。
+export const PRODUCTION_BILLING_DEFAULT_FIELD_ORDER: string[] = [
+  PRODUCTION_BILLING_PROJECT_FIELD_NAME,
+  PRODUCTION_BILLING_DISPATCH_DATE_FIELD_NAME,
+  PRODUCTION_BILLING_CATEGORY_FIELD_NAME,
+  PRODUCTION_BILLING_PRIMARY_FIELD_NAME,
+  // 序号/集数 是镜头级元信息、与工序无关,紧跟主字段。
+  PRODUCTION_BILLING_SEQ_FIELD_NAME,
+  PRODUCTION_BILLING_EPISODE_FIELD_NAME,
+  // 卡数/张数 一批,单价一批(xlsx 的分法),各自按工序顺序排。
+  ...PRODUCTION_BILLING_STAGES.map((stage) => stage.countFieldName),
+  ...PRODUCTION_BILLING_STAGES.map((stage) => stage.priceFieldName),
   PRODUCTION_BILLING_TOTAL_AMOUNT_FIELD_NAME,
   PRODUCTION_BILLING_REMARK_FIELD_NAME,
 ];

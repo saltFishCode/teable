@@ -1,5 +1,5 @@
 import { defaultDatetimeFormatting, FieldType, TimeFormatting, type IFieldRo } from '@teable/core';
-import { BaseNodeResourceType } from '@teable/openapi';
+import { BaseNodeResourceType, type IBaseNodeTreeVo } from '@teable/openapi';
 import { getNodeName, ROOT_ID } from '../base-node/hooks';
 import type { TreeItemData } from '../base-node/hooks';
 
@@ -48,6 +48,26 @@ export const getSingleTableTemplateItems = (
       resourceId: node.resourceId,
       name: getNodeName(node),
     }));
+};
+
+// 从 base 节点树认出「单表模板」表:根目录 Table Templates 文件夹的直属 Table 子节点即模板。
+// 按位置判定而非按表名匹配 —— 改了名照样认得出,往文件夹里自己加的模板也自动生效。
+// nodeTree 取不到时返回空集(降级成不过滤),调用方按 `.catch(() => undefined)` 传 undefined 即可。
+export const getTemplateTableIds = (nodeTree: IBaseNodeTreeVo | undefined): Set<string> => {
+  const templateFolderId = nodeTree?.nodes.find(
+    (node) =>
+      node.resourceType === BaseNodeResourceType.Folder &&
+      node.parentId == null &&
+      node.resourceMeta.name === SINGLE_TABLE_TEMPLATE_FOLDER_NAME
+  )?.id;
+  return new Set(
+    nodeTree?.nodes
+      .filter(
+        (node) =>
+          node.resourceType === BaseNodeResourceType.Table && node.parentId === templateFolderId
+      )
+      .map((node) => node.resourceId) ?? []
+  );
 };
 
 const productionStatusChoices = [

@@ -53,6 +53,7 @@ import {
   buildProductionBillingBaseFields,
   buildProductionBillingTotalFormulaFieldRo,
   PRODUCTION_BILLING_CATEGORY_FIELD_NAME,
+  PRODUCTION_BILLING_DEFAULT_FIELD_ORDER,
   PRODUCTION_BILLING_DEFAULT_VISIBLE_FIELD_NAMES,
   PRODUCTION_BILLING_DISPATCH_DATE_FIELD_NAME,
   PRODUCTION_BILLING_EPISODE_FIELD_NAME,
@@ -995,8 +996,10 @@ export class StatsService {
     ]);
   }
 
-  // 默认视图(issue #122,对齐请款表格式.xlsx):按项目名分组;可见列按 xlsx 顺序排 0..N,
-  // 其余列排后并默认隐藏(数据仍生成);各工序数量列 + 合计金额开 Sum 统计(求和交给分组)。
+  // 默认视图(issue #122,对齐请款表格式.xlsx):按项目名分组;
+  // 列序按 PRODUCTION_BILLING_DEFAULT_FIELD_ORDER 一次排定、hidden 只是正交标记(issue #165)——
+  // 隐藏列也留在本该在的位置,「按工序快捷显示/隐藏」放出来时才不会落到队尾;
+  // 各工序数量列 + 合计金额开 Sum 统计(求和交给分组)。
   private async applyProductionBillingGrouping(
     tableId: string,
     defaultViewId: string | undefined,
@@ -1019,35 +1022,33 @@ export class StatsService {
       PRODUCTION_BILLING_TOTAL_AMOUNT_FIELD_NAME,
     ]);
     const visibleNameSet = new Set(PRODUCTION_BILLING_DEFAULT_VISIBLE_FIELD_NAMES);
+    const orderedNameSet = new Set(PRODUCTION_BILLING_DEFAULT_FIELD_ORDER);
     const columnMeta: {
       fieldId: string;
       columnMeta: { order: number; hidden?: boolean; statisticFunc?: StatisticsFunc };
     }[] = [];
     let order = 0;
-    // 可见列:按 xlsx 顺序;主字段(镜头号)可排任意位置,teable 不强制第一列。
-    for (const name of PRODUCTION_BILLING_DEFAULT_VISIBLE_FIELD_NAMES) {
+    const pushColumnMeta = (fieldId: string, name: string) =>
+      columnMeta.push({
+        fieldId,
+        columnMeta: {
+          order: order++,
+          ...(visibleNameSet.has(name) ? {} : { hidden: true }),
+          ...(sumFieldNames.has(name) ? { statisticFunc: StatisticsFunc.Sum } : {}),
+        },
+      });
+
+    // 主字段(镜头号)可排任意位置,teable 不强制第一列。
+    for (const name of PRODUCTION_BILLING_DEFAULT_FIELD_ORDER) {
       const fieldId = fieldIdByName.get(name);
       if (fieldId) {
-        columnMeta.push({
-          fieldId,
-          columnMeta: {
-            order: order++,
-            ...(sumFieldNames.has(name) ? { statisticFunc: StatisticsFunc.Sum } : {}),
-          },
-        });
+        pushColumnMeta(fieldId, name);
       }
     }
-    // 其余列(序号/集数/一原系列):排在可见列后,默认隐藏。
+    // 兜底:列序表未覆盖的列(正常不该有)排在最后并隐藏。
     for (const field of fields) {
-      if (!visibleNameSet.has(field.name)) {
-        columnMeta.push({
-          fieldId: field.id,
-          columnMeta: {
-            order: order++,
-            hidden: true,
-            ...(sumFieldNames.has(field.name) ? { statisticFunc: StatisticsFunc.Sum } : {}),
-          },
-        });
+      if (!orderedNameSet.has(field.name)) {
+        pushColumnMeta(field.id, field.name);
       }
     }
     if (columnMeta.length > 0) {
