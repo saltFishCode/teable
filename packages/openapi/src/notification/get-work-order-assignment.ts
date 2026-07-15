@@ -10,6 +10,10 @@ export const GET_NOTIFICATION_WORK_ORDER_ASSIGNMENT =
 export const workOrderAssignmentTaskStateSchema = z.enum(['pending', 'submitted', 'expired']);
 export type IWorkOrderAssignmentTaskState = z.infer<typeof workOrderAssignmentTaskStateSchema>;
 
+// 收件人在这条分配里的角色（issue #159 stage2）：worker=工人(提交视角)，reviewer=审核人员(检查视角)。
+export const workOrderAssignmentRoleSchema = z.enum(['worker', 'reviewer']);
+export type IWorkOrderAssignmentRole = z.infer<typeof workOrderAssignmentRoleSchema>;
+
 export const workOrderAssignmentFieldSchema = z.object({
   name: z.string(),
   type: z.nativeEnum(FieldType),
@@ -34,6 +38,8 @@ export const notificationWorkOrderAssignmentVoSchema = z.object({
   assignedAt: z.string(),
   taskState: workOrderAssignmentTaskStateSchema,
   taskStateTime: z.string().optional(),
+  // 缺省 worker，保持既有分配通知的行为不变。审核视角下 assigner=提交人、assignee=审核人员。
+  role: workOrderAssignmentRoleSchema.default('worker'),
   assigner: z
     .object({
       id: z.string(),

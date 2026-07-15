@@ -15,6 +15,7 @@ import { PrismaService } from '@teable/db-main-prisma';
 import type {
   INotificationWorkOrderAssignmentVo,
   ISubmitNotificationWorkOrderAssignmentRo,
+  IWorkOrderAssignmentRole,
 } from '@teable/openapi';
 import { CustomHttpException } from '../../custom.exception';
 import { FieldOpenApiService } from '../field/open-api/field-open-api.service';
@@ -49,7 +50,9 @@ type IWorkOrderAssignmentContext = {
   sourceProcess?: string;
   shotNo?: string;
   dispatchDate?: string;
-  eventType?: 'assign' | 'submit' | 'rework' | 'checkOk';
+  eventType?: 'assign' | 'submit' | 'rework' | 'checkOk' | 'review';
+  // 收件人在这条通知里的角色（issue #159 stage2）；缺省 worker，兼容既有通知。
+  role?: IWorkOrderAssignmentRole;
   fieldName: string;
   assignedAt: string;
   taskState: IWorkOrderAssignmentTaskState;
@@ -135,6 +138,7 @@ export class WorkOrderAssignmentNotificationService {
     let nextPendingStage: IWorkOrderStage | undefined;
     let previousPendingStage: IWorkOrderStage | undefined;
     let notifyProducer = false;
+    let notifyReworkWorker = false;
     let nextTaskState: IWorkOrderAssignmentTaskState = 'pending';
     let markRead = false;
 
@@ -185,6 +189,18 @@ export class WorkOrderAssignmentNotificationService {
         nextTaskState = 'submitted';
         markRead = true;
         break;
+      // 审核人员视角（issue #159 stage2）：写本工序「制作状态」，不涉及动检/色检的检查状态字段。
+      case 'reviewOk':
+      case 'reviewRework': {
+        const statusFieldName = this.assertReviewableStage(resolved);
+        stageValues[statusFieldName] =
+          action === 'reviewOk' ? workOrderCheckOkStatus : workOrderReworkStatus;
+        // 返修：把本工序原有人员重新拉回待办（下方 notifyStageAssignee）。
+        notifyReworkWorker = action === 'reviewRework';
+        nextTaskState = 'submitted';
+        markRead = true;
+        break;
+      }
       case 'submit':
       default: {
         this.assertSubmittableStage(resolved.stage);
@@ -258,6 +274,18 @@ export class WorkOrderAssignmentNotificationService {
       );
     }
 
+    // 审核返修：通知本工序「原有人员」重新制作（issue #159 stage2）。
+    // notifyStageAssignee 读的就是 stage.personFieldName，传本工序即命中原工人。
+    if (notifyReworkWorker) {
+      await this.notifyStageAssignee(
+        resolved,
+        resolved.stage,
+        `${resolved.stage.stageName} ${workOrderReworkStatus}`,
+        now,
+        'rework'
+      );
+    }
+
     return this.getAssignment(userId, notificationId);
   }
 
@@ -314,12 +342,13 @@ export class WorkOrderAssignmentNotificationService {
       });
     }
 
+    const role = context.role ?? 'worker';
     const allStages = WORK_ORDER_STAGES.map((item) =>
-      this.buildAssignmentSection(item, fields, record.fields, stage)
+      this.buildAssignmentSection(item, fields, record.fields, stage, role)
     );
     const currentStage =
       allStages.find((item) => item.process === stage.stageName) ??
-      this.buildAssignmentSection(stage, fields, record.fields, stage);
+      this.buildAssignmentSection(stage, fields, record.fields, stage, role);
     const previousStages = allStages.slice(
       0,
       WORK_ORDER_STAGES.findIndex((item) => item.stageName === stage.stageName)
@@ -395,7 +424,7 @@ export class WorkOrderAssignmentNotificationService {
       if (!context || context.kind !== workOrderAssignmentKind) {
         return null;
       }
-      const { tableId, recordId, process, fieldName, assignedAt, taskState, taskStateTime } =
+      const { tableId, recordId, process, fieldName, assignedAt, taskState, taskStateTime, role } =
         context;
       if (
         typeof tableId !== 'string' ||
@@ -416,6 +445,8 @@ export class WorkOrderAssignmentNotificationService {
         assignedAt,
         taskState: this.normalizeTaskState(taskState),
         taskStateTime: typeof taskStateTime === 'string' ? taskStateTime : undefined,
+        // issue #159 stage2：审核视角标记，缺省 worker（既有通知无此字段）。
+        role: role === 'reviewer' ? 'reviewer' : 'worker',
       };
     } catch {
       return null;
@@ -463,6 +494,29 @@ export class WorkOrderAssignmentNotificationService {
         HttpErrorCode.VALIDATION_ERROR
       );
     }
+  }
+
+  /**
+   * 审核动作（reviewOk / reviewRework）的前置校验（issue #159 stage2）：
+   * 只有「审核人员」角色的通知能调用，且该工序必须有审核人员字段 + 制作状态字段。
+   * 返回要写入的「制作状态」字段名。
+   */
+  private assertReviewableStage(resolved: IResolvedAssignment): string {
+    if (resolved.context.role !== 'reviewer') {
+      throw new CustomHttpException(
+        '当前分配不是审核任务，无法执行审核操作',
+        HttpErrorCode.RESTRICTED_RESOURCE
+      );
+    }
+    const { stage } = resolved;
+    if (!stage.reviewerFieldName || !stage.productionStatusFieldName) {
+      throw new CustomHttpException(
+        `工序「${stage.stageName}」不支持审核操作`,
+        HttpErrorCode.VALIDATION_ERROR
+      );
+    }
+    this.assertStageFieldExists(resolved.currentStage, stage.productionStatusFieldName);
+    return stage.productionStatusFieldName;
   }
 
   private getStageIndex(stage: IWorkOrderStage) {
@@ -518,7 +572,9 @@ export class WorkOrderAssignmentNotificationService {
     stage: IWorkOrderStage,
     fields: IFieldVo[],
     recordFields: Record<string, unknown>,
-    currentStage: IWorkOrderStage
+    currentStage: IWorkOrderStage,
+    // issue #159 stage2：审核人员只读查看产物/计件/备注，不可编辑。
+    role: IWorkOrderAssignmentRole = 'worker'
   ): IAssignmentSection {
     const fieldMap = new Map(fields.map((field) => [field.name, field]));
     return {
@@ -531,9 +587,10 @@ export class WorkOrderAssignmentNotificationService {
           type: field.type,
           value: recordFields[field.name],
           editable:
-            field.name === currentStage.pieceworkFieldName ||
-            field.name === currentStage.artifactFieldName ||
-            field.name === currentStage.remarkFieldName,
+            role !== 'reviewer' &&
+            (field.name === currentStage.pieceworkFieldName ||
+              field.name === currentStage.artifactFieldName ||
+              field.name === currentStage.remarkFieldName),
         })),
     };
   }
@@ -665,6 +722,71 @@ export class WorkOrderAssignmentNotificationService {
     });
   }
 
+  /**
+   * issue #159 stage2：某工序「制作状态」刚变为「已提交」时，通知该工序的审核人员。
+   * 通知带 workOrderAssignment context + role:'reviewer'，因此点开是「审核视角」面板
+   * （检查通过 / 返修），而非工人的提交面板。由 ReviewerNotificationListener 调用。
+   */
+  async notifyReviewerForSubmittedStage(params: {
+    tableId: string;
+    recordId: string;
+    stage: IWorkOrderStage;
+    fromUserId: string;
+  }): Promise<void> {
+    const { tableId, recordId, stage, fromUserId } = params;
+    if (!stage.reviewerFieldName) {
+      return;
+    }
+
+    const [record, tableMeta] = await Promise.all([
+      this.recordService.getRecord(tableId, recordId, { fieldKeyType: FieldKeyType.Name }, false),
+      this.prismaService.tableMeta.findUnique({
+        where: { id: tableId },
+        select: { baseId: true },
+      }),
+    ]);
+    if (!tableMeta) {
+      return;
+    }
+
+    const reviewerIds = [...new Set(this.getUserIds(record.fields[stage.reviewerFieldName]))];
+    if (!reviewerIds.length) {
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const shotNo = this.toText(record.fields[PRODUCTION_TEMPLATE_SHOT_NO_FIELD_NAME]) || undefined;
+    const dispatchDate =
+      this.toText(record.fields[PRODUCTION_TEMPLATE_DISPATCH_DATE_FIELD_NAME]) || undefined;
+
+    for (const reviewerId of reviewerIds) {
+      // 提交人就是审核人时不自通知。
+      if (reviewerId === fromUserId) {
+        continue;
+      }
+      await this.upsertAssignmentNotification({
+        fromUserId: fromUserId || reviewerId,
+        toUserId: reviewerId,
+        tableId,
+        baseId: tableMeta.baseId,
+        recordId,
+        stage,
+        message: `${stage.stageName} ${workOrderSubmittedStatus}`,
+        assignedAt: now,
+        taskState: 'pending',
+        taskStateTime: now,
+        extraContext: {
+          role: 'reviewer',
+          eventType: 'review',
+          fieldName: stage.reviewerFieldName,
+          sourceProcess: stage.stageName,
+          shotNo,
+          dispatchDate,
+        },
+      });
+    }
+  }
+
   private async notifyStageAssignee(
     resolved: IResolvedAssignment,
     stage: IWorkOrderStage,
@@ -786,6 +908,8 @@ export class WorkOrderAssignmentNotificationService {
       assignedAt: resolved.context.assignedAt || resolved.notification.createdTime.toISOString(),
       taskState: resolved.effectiveTaskState,
       taskStateTime: resolved.context.taskStateTime,
+      // issue #159 stage2：审核视角走 reviewer，其余保持既有的 worker 行为。
+      role: resolved.context.role ?? 'worker',
       assigner: resolved.assigner,
       assignee: {
         id: currentAssignee?.id ?? resolved.notification.toUserId,

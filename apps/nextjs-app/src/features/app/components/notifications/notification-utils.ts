@@ -10,7 +10,9 @@ export type IWorkOrderAssignmentNotificationContext = {
   sourceProcess?: string;
   shotNo?: string;
   dispatchDate?: string;
-  eventType?: 'assign' | 'submit' | 'rework' | 'checkOk';
+  eventType?: 'assign' | 'submit' | 'rework' | 'checkOk' | 'review';
+  // issue #159 stage2：收件人在这条通知里的角色，缺省 worker（既有通知无此字段）。
+  role?: 'worker' | 'reviewer';
   fieldName: string;
   assignedAt: string;
   taskState: IWorkOrderAssignmentTaskState;
@@ -49,6 +51,7 @@ export const getWorkOrderAssignmentContext = (
     shotNo,
     dispatchDate,
     eventType,
+    role,
     fieldName,
     assignedAt,
     taskState,
@@ -76,9 +79,11 @@ export const getWorkOrderAssignmentContext = (
       eventType === 'submit' ||
       eventType === 'rework' ||
       eventType === 'checkOk' ||
-      eventType === 'assign'
+      eventType === 'assign' ||
+      eventType === 'review'
         ? eventType
         : undefined,
+    role: role === 'reviewer' ? 'reviewer' : 'worker',
     fieldName,
     assignedAt,
     taskState: taskState === 'submitted' || taskState === 'expired' ? taskState : 'pending',
@@ -90,7 +95,22 @@ export const isWorkOrderAssignmentNotification = (
   notification: Pick<INotification, 'messageI18n'>
 ) => Boolean(getWorkOrderAssignmentContext(notification));
 
-export const getWorkOrderAssignmentTaskStateLabel = (state: IWorkOrderAssignmentTaskState) => {
+export const getWorkOrderAssignmentTaskStateLabel = (
+  state: IWorkOrderAssignmentTaskState,
+  // issue #159 stage2：审核视角下同一状态换一套措辞（待检查/已检查），不新增状态值。
+  role: 'worker' | 'reviewer' = 'worker'
+) => {
+  if (role === 'reviewer') {
+    switch (state) {
+      case 'submitted':
+        return '已检查';
+      case 'expired':
+        return '已失效';
+      case 'pending':
+      default:
+        return '待检查';
+    }
+  }
   switch (state) {
     case 'submitted':
       return '已提交';
@@ -171,6 +191,8 @@ export const getWorkOrderAssignmentSummaryText = (
   const senderName = getWorkOrderAssignmentSenderName(notification);
   const eventMeta = getWorkOrderAssignmentEventMeta(notification);
   switch (eventMeta?.eventType) {
+    case 'review':
+      return `${senderName}提交了${eventMeta.sourceProcess}，待你审核`;
     case 'submit':
       return `${senderName}向你提交了${eventMeta.sourceProcess}`;
     case 'rework':

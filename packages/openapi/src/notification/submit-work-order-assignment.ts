@@ -8,7 +8,16 @@ import { notificationWorkOrderAssignmentVoSchema } from './get-work-order-assign
 export const SUBMIT_NOTIFICATION_WORK_ORDER_ASSIGNMENT =
   '/notifications/{notificationId}/work-order-assignment/submit';
 
-export const workOrderAssignmentActionSchema = z.enum(['submit', 'start', 'checkOk', 'rework']);
+// reviewOk / reviewRework：一原→二原作监的「审核人员」视角动作（issue #159 stage2）。
+// 与动检/色检的 checkOk / rework 区分：后者作用于独立的「检查状态」字段，前者写工序「制作状态」。
+export const workOrderAssignmentActionSchema = z.enum([
+  'submit',
+  'start',
+  'checkOk',
+  'rework',
+  'reviewOk',
+  'reviewRework',
+]);
 export type IWorkOrderAssignmentAction = z.infer<typeof workOrderAssignmentActionSchema>;
 
 export const submitNotificationWorkOrderAssignmentRoSchema = z.object({

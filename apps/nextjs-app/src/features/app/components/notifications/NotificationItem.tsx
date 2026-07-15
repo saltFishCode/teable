@@ -57,7 +57,10 @@ export const NotificationItem = React.forwardRef<HTMLElement, INotificationItemP
                   variant={getWorkOrderAssignmentTaskStateVariant(assignmentContext.taskState)}
                   className="px-2 py-0.5 text-[11px]"
                 >
-                  {getWorkOrderAssignmentTaskStateLabel(assignmentContext.taskState)}
+                  {getWorkOrderAssignmentTaskStateLabel(
+                    assignmentContext.taskState,
+                    assignmentContext.role
+                  )}
                 </Badge>
               </div>
             </>

@@ -357,7 +357,7 @@ export const WorkOrderAssignmentDialog = ({
 }: IWorkOrderAssignmentDialogProps) => {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[90vh] w-[min(96vw,1280px)] max-w-[1280px] flex-col overflow-hidden p-0">
+      <DialogContent className="flex max-h-[90vh] w-[min(96vw,1280px)] max-w-screen-xl flex-col overflow-hidden p-0">
         <WorkOrderAssignmentPanel
           notificationId={notificationId}
           showCloseButton
@@ -454,8 +454,10 @@ export const WorkOrderAssignmentPanel = ({
       ? stageSections[selectedIndex + 1]
       : undefined;
   const assignedStageProcess = detail?.process;
+  // issue #159 stage2：审核人员视角 —— 只出「检查通过 / 返修」，不出开始制作/提交，字段只读。
+  const isReviewer = detail?.role === 'reviewer';
   const assignedStageText = detail
-    ? `${getAssignedStageLabel(detail)}${getWorkOrderAssignmentTaskStateLabel(detail.taskState)}`
+    ? `${getAssignedStageLabel(detail)}${getWorkOrderAssignmentTaskStateLabel(detail.taskState, detail.role)}`
     : '';
   const isCurrentStage = selectedSection?.process === detail?.currentStage.process;
   const currentStagePieceworkField = getStagePieceworkField(detail?.currentStage);
@@ -469,18 +471,29 @@ export const WorkOrderAssignmentPanel = ({
   const supportsSubmit = Boolean(currentStagePieceworkField && currentStageArtifactField);
   const canStart =
     Boolean(detail) &&
+    !isReviewer &&
     isCurrentStage &&
     supportsStart &&
     detail.taskState === 'pending' &&
     !assignmentMutation.isPending;
   const canCheck =
     Boolean(detail) &&
+    !isReviewer &&
     isCurrentStage &&
     Boolean(currentStageInspectionStatusField) &&
     detail.taskState === 'pending' &&
     !assignmentMutation.isPending;
+  // 审核动作作用于本工序「制作状态」，与动检/色检的 checkOk/rework 分开。
+  const canReview =
+    Boolean(detail) &&
+    isReviewer &&
+    isCurrentStage &&
+    Boolean(currentStageProductionStatusField) &&
+    detail.taskState === 'pending' &&
+    !assignmentMutation.isPending;
   const canSubmit =
     Boolean(detail) &&
+    !isReviewer &&
     isCurrentStage &&
     supportsSubmit &&
     detail.taskState !== 'expired' &&
@@ -661,7 +674,25 @@ export const WorkOrderAssignmentPanel = ({
             返修
           </Button>
         ) : null}
-        {notificationId && supportsSubmit ? (
+        {notificationId && canReview ? (
+          <Button
+            variant="outline"
+            onClick={() => assignmentMutation.mutate('reviewOk')}
+            disabled={!canReview}
+          >
+            检查通过
+          </Button>
+        ) : null}
+        {notificationId && canReview ? (
+          <Button
+            variant="outline"
+            onClick={() => assignmentMutation.mutate('reviewRework')}
+            disabled={!canReview}
+          >
+            返修
+          </Button>
+        ) : null}
+        {notificationId && !isReviewer && supportsSubmit ? (
           <Button disabled={!canSubmit} onClick={() => assignmentMutation.mutate('submit')}>
             {assignmentMutation.isPending
               ? '处理中…'
