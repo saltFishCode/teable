@@ -174,7 +174,7 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
             baseId: item.id,
             baseName: item.name,
             tables: tableList.data,
-            templateTableIds: getTemplateTableIds(nodeTree?.data),
+            templateTableIds: getTemplateTableIds(nodeTree?.data, tableList.data),
           };
         })
       );
@@ -334,7 +334,7 @@ export const ProductionBillingStatsDialog: React.FC<IProductionBillingStatsDialo
           if (cancelled) {
             return;
           }
-          const templateTableIds = getTemplateTableIds(nodeTree?.data);
+          const templateTableIds = getTemplateTableIds(nodeTree?.data, tableList);
           tableList.forEach((tableItem) => {
             if (templateTableIds.has(tableItem.id)) {
               return;

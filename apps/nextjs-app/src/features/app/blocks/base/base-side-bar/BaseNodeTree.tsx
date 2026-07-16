@@ -14,6 +14,7 @@ import {
   createBaseNode,
   getFields,
   getSpaceById,
+  updateTableDescription,
   updateViewOptions,
 } from '@teable/openapi';
 import { LocalStorageKeys, ReactQueryKeys } from '@teable/sdk/config';
@@ -108,6 +109,7 @@ import {
   getSingleTableTemplateItems,
   SETTLEMENT_SPACE_NAME_PREFIX,
   SINGLE_TABLE_TEMPLATE_FOLDER_NAME,
+  SINGLE_TABLE_TEMPLATE_MARK,
 } from './singleTableTemplate';
 import { TableTemplateUpdateDialog } from './TableTemplateUpdateDialog';
 
@@ -210,6 +212,31 @@ const useDragAutoScroll = (viewportRef: React.RefObject<HTMLDivElement | null>) 
       stopScroll();
     };
   }, [viewportRef]);
+};
+
+// 清除「从模板新增表」从源模板复制来的模板标识(issue #165):复制流程会把源模板的
+// description(SINGLE_TABLE_TEMPLATE_MARK)一并拷来,而这是实际工作表、不能带标识。
+// 重试吸收瞬时失败;彻底失败则回滚(删掉刚建的表)并抛错 —— 保证「要么得到干净工作表、
+// 要么无残留」,绝不让带标识的脏表泄漏进模板判定。
+const TEMPLATE_MARK_CLEAR_RETRY = 3;
+
+const clearInheritedTemplateMark = async (
+  baseId: string,
+  node: IBaseNodeVo,
+  deleteNode: (nodeId: string) => Promise<unknown>
+) => {
+  for (let attempt = 1; attempt <= TEMPLATE_MARK_CLEAR_RETRY; attempt++) {
+    try {
+      await updateTableDescription(baseId, node.resourceId, { description: null });
+      return;
+    } catch (error) {
+      if (attempt < TEMPLATE_MARK_CLEAR_RETRY) {
+        continue;
+      }
+      await deleteNode(node.id).catch(() => undefined);
+      throw error;
+    }
+  }
 };
 
 type TreeMode = 'view' | 'edit';
@@ -691,6 +718,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
       fields: fieldRos,
       views: [{ name: tTable('view.category.table'), type: ViewType.Grid }],
       name: singleTableTemplateText.defaultName,
+      description: SINGLE_TABLE_TEMPLATE_MARK,
     });
   }, [
     curdHooks,
@@ -741,6 +769,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
         fields: buildProductionTemplateFields(),
         views: buildProductionTemplateViews(tTable('view.category.table')),
         name: DEFAULT_PRODUCTION_TEMPLATE_NAME,
+        description: SINGLE_TABLE_TEMPLATE_MARK,
       });
       await applyProductionTemplateFreeze(templateNode);
     },
@@ -778,6 +807,7 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
         fields: buildPriceListTemplateFields(),
         views: [{ name: tTable('view.category.table'), type: ViewType.Grid }],
         name: DEFAULT_PRICE_LIST_TEMPLATE_NAME,
+        description: SINGLE_TABLE_TEMPLATE_MARK,
       });
     },
     [createTemplateNodeSilently, curdHooks, ensureSingleTableTemplateFolder, tTable]
@@ -892,11 +922,20 @@ export const BaseNodeTree = (props: IBaseNodeTreeProps) => {
           ? await curdHooks.moveNode(duplicatedNode.id, { parentId: null })
           : duplicatedNode;
 
+      // 「从模板新增表」建的是实际工作表:清掉复制流程从源模板带来的标识,否则会被
+      // getTemplateTableIds 的标识口径误判成模板、从单价来源等下拉里消失(issue #165)。
+      // 清除失败会重试,彻底失败则回滚删表并抛错,保证不留带标识的脏表。
+      // 对照:侧栏「复制模板」产物仍是模板、留文件夹内,保留标识(见 duplicateSingleTableTemplate)。
+      await clearInheritedTemplateMark(baseId, movedNode, (nodeId) => curdHooks.deleteNode(nodeId));
+
       createSuccefulyCallback(movedNode);
     },
-    [createSuccefulyCallback, curdHooks, singleTableTemplateFolder?.id, tables]
+    [baseId, createSuccefulyCallback, curdHooks, singleTableTemplateFolder?.id, tables]
   );
 
+  // 「复制模板」:产物仍是模板、留在文件夹内,标识无需显式写 —— 后端 duplicate 会连源模板的
+  // description(SINGLE_TABLE_TEMPLATE_MARK)一并拷来,且副本不移出文件夹,位置口径也兜得住(双重保底)。
+  // 与 createTableFromSingleTemplate(「从模板新增表」产物是工作表、须清标识)刚好相反,勿混淆(issue #165)。
   const duplicateSingleTableTemplate = useCallback(
     async (template: (typeof singleTableTemplates)[number]) => {
       await curdHooks.duplicateNode(template.nodeId, {

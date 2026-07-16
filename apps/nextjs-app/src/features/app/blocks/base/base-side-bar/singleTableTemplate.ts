@@ -10,6 +10,12 @@ export const SETTLEMENT_SPACE_NAME_PREFIX = '清算';
 export const DEFAULT_PRICE_LIST_TABLE_NAME = '价目表';
 // 价目模板(issue #145):模板文件夹内的模板表名;从模板建出的实际表默认叫「价目表」。
 export const DEFAULT_PRICE_LIST_TEMPLATE_NAME = '价目模板';
+
+// 模板标识(issue #165):建「真模板」时写入表的 description;判定据此识别模板,与
+// 「从模板新增表」建的实际工作表(不写此标识)天然区分 —— 不再只靠表名或文件夹位置。
+// 用固定常量(不走 i18n),保证「写入」与「判定」用同一个串、不受界面语言影响;
+// 值取侧栏对模板表的说明文案,顺带在表描述里向用户显示「这是模板表」。
+export const SINGLE_TABLE_TEMPLATE_MARK = '此处为模板表，仅用于编辑模板表头，无法用于后续统计。';
 export const PRODUCTION_TEMPLATE_FROZEN_COLUMN_COUNT = 6;
 export const PRODUCTION_TEMPLATE_FROZEN_FIELD_NAME = '镜头号';
 export const AUTO_ADD_DEFAULT_TEMPLATE_QUERY_KEY = 'autoAddDefaultTemplate';
@@ -50,17 +56,24 @@ export const getSingleTableTemplateItems = (
     }));
 };
 
-// 从 base 节点树认出「单表模板」表:根目录 Table Templates 文件夹的直属 Table 子节点即模板。
-// 按位置判定而非按表名匹配 —— 改了名照样认得出,往文件夹里自己加的模板也自动生效。
-// nodeTree 取不到时返回空集(降级成不过滤),调用方按 `.catch(() => undefined)` 传 undefined 即可。
-export const getTemplateTableIds = (nodeTree: IBaseNodeTreeVo | undefined): Set<string> => {
+// 认出「单表模板」表,取两个口径的并集(issue #165):
+// 1) 位置:根目录 Table Templates 文件夹的直属 Table 子节点 —— 向后兼容没有标识的历史模板;
+// 2) 标识:表 description === SINGLE_TABLE_TEMPLATE_MARK —— 覆盖未来新建、以及被移出文件夹/
+//    回填过标识的模板(位置口径会漏这些)。
+// 「从模板新增表」建的实际工作表既不写标识、也不在文件夹内,故不会被误认(名字含「模板」也不误伤)。
+// 标识判定需要表的 description —— nodeTree 不含,由调用方传入 getTableList 的结果(tableVo 含 description)。
+// nodeTree 缺失时位置口径降级为空、标识口径仍生效;tables 缺省时退化为纯位置判定(向后兼容旧调用)。
+export const getTemplateTableIds = (
+  nodeTree: IBaseNodeTreeVo | undefined,
+  tables?: ReadonlyArray<{ id: string; description?: string | null }>
+): Set<string> => {
   const templateFolderId = nodeTree?.nodes.find(
     (node) =>
       node.resourceType === BaseNodeResourceType.Folder &&
       node.parentId == null &&
       node.resourceMeta.name === SINGLE_TABLE_TEMPLATE_FOLDER_NAME
   )?.id;
-  return new Set(
+  const ids = new Set(
     nodeTree?.nodes
       .filter(
         (node) =>
@@ -68,6 +81,12 @@ export const getTemplateTableIds = (nodeTree: IBaseNodeTreeVo | undefined): Set<
       )
       .map((node) => node.resourceId) ?? []
   );
+  tables?.forEach((table) => {
+    if (table.description === SINGLE_TABLE_TEMPLATE_MARK) {
+      ids.add(table.id);
+    }
+  });
+  return ids;
 };
 
 const productionStatusChoices = [
