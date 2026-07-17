@@ -1,7 +1,12 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { ChevronRight, ChevronLeft } from '@teable/icons';
 import type { ISearchIndexByQueryRo, ISearchIndexVo } from '@teable/openapi';
-import { getSearchIndex, getShareViewSearchIndex } from '@teable/openapi';
+import {
+  getSearchCount,
+  getSearchIndex,
+  getShareViewSearchCount,
+  getShareViewSearchIndex,
+} from '@teable/openapi';
 import { type GridView } from '@teable/sdk';
 import {
   useTableId,
@@ -155,6 +160,30 @@ export const SearchCountPagination = forwardRef<
     return finalResult;
   }, [data?.pages]);
 
+  // Total number of matches (cell-level, same granularity as the search-index navigation).
+  // Sourced from the dedicated search-count endpoint so it is accurate up-front instead of
+  // reflecting only the pages fetched so far.
+  const searchCountQueryRo = useMemo(
+    () => ({
+      viewId: view?.id,
+      search: searchQuery,
+      filter: view?.filter,
+      ...pick(personalViewCommonQuery, ['viewId', 'filter', 'ignoreViewQuery']),
+    }),
+    [view?.id, view?.filter, searchQuery, personalViewCommonQuery]
+  );
+
+  const { data: totalCount = 0 } = useQuery({
+    queryKey: ['search_count', tableId, value, JSON.stringify(searchCountQueryRo)],
+    queryFn: () =>
+      (shareView
+        ? getShareViewSearchCount(view.shareId!, searchCountQueryRo)
+        : getSearchCount(tableId!, searchCountQueryRo)
+      ).then((res) => res.data.count),
+    enabled: !!value,
+    refetchOnWindowFocus: false,
+  });
+
   const switchIndex = (direction: PageDirection) => {
     const newIndex = currentIndex + direction;
     if (isFetching || isLoading) {
@@ -228,6 +257,10 @@ export const SearchCountPagination = forwardRef<
         >
           <ChevronLeft className="size-4 shrink-0" />
         </Button>
+
+        <span className="shrink-0 whitespace-nowrap px-0.5 text-xs tabular-nums text-muted-foreground">
+          {totalCount > 0 ? `${Math.min(currentIndex, totalCount)}/${totalCount}` : '0/0'}
+        </span>
 
         <Button
           size={'xs'}
