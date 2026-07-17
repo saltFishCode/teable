@@ -13,6 +13,7 @@ export enum LocalStorageKeys {
   SearchIndexAlert = 'ls_search_index_alert',
   ExpandRecordHiddenFieldsVisible = 'ls_expand_record_hidden_fields_visible',
   EnableGlobalSearch = 'ls_enable_globalSearch',
+  SearchScope = 'ls_search_scope',
   TableSearchFieldsCache = 'ls_table_search_fields_cache',
   SearchHideNotMatchRow = 'ls_search_hide_not_match_row',
   PersonalViewMap = 'ls_personal_view_map',

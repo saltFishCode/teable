@@ -1,10 +1,12 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import type { StatisticsFunc } from '@teable/core';
-import { getValidStatisticFunc } from '@teable/core';
+import { FieldKeyType, getValidStatisticFunc } from '@teable/core';
+import { PrismaService } from '@teable/db-main-prisma';
 import type {
   ISearchIndexByQueryRo,
   IAggregationRo,
   IAggregationVo,
+  IBaseSearchVo,
   ICalendarDailyCollectionRo,
   ICalendarDailyCollectionVo,
   IGroupPointsRo,
@@ -22,12 +24,77 @@ import { IAggregationService } from '../aggregation.service.interface';
 import type { IWithView } from '../aggregation.service.interface';
 import { InjectAggregationService } from '../aggregation.service.provider';
 
+// How many hit records to return per table for the base-wide search results panel. The total match
+// count is still reported accurately via search-count; this only bounds the previewed rows.
+const baseSearchHitCap = 8;
+
 @Injectable()
 export class AggregationOpenApiService {
+  private readonly logger = new Logger(AggregationOpenApiService.name);
+
   constructor(
     @InjectAggregationService() private readonly aggregationService: IAggregationService,
-    private readonly recordService: RecordService
+    private readonly recordService: RecordService,
+    private readonly prismaService: PrismaService
   ) {}
+
+  async searchAcrossBase(baseId: string, search: string): Promise<IBaseSearchVo> {
+    const keyword = search?.trim();
+    if (!keyword) {
+      return { tables: [], total: 0 };
+    }
+
+    const tables = await this.prismaService.tableMeta.findMany({
+      where: { baseId, deletedTime: null },
+      select: { id: true, name: true },
+      orderBy: { order: 'asc' },
+    });
+
+    // Field scope is meaningless across heterogeneous tables, so every table searches all of its
+    // own fields (empty field id); the trailing `true` restricts the record fetch to matching rows.
+    const searchTuple: [string, string, boolean] = [keyword, '', true];
+
+    // Fan out to each table reusing the existing single-table search path. Table counts per base are
+    // modest here, so a flat Promise.all is acceptable; add a concurrency cap if bases grow wide.
+    const perTable = await Promise.all(
+      tables.map(async (table) => {
+        try {
+          const { count } = await this.aggregationService.getSearchCount(table.id, {
+            search: searchTuple,
+          });
+          if (!count) {
+            return null;
+          }
+          const { records } = await this.recordService.getRecords(table.id, {
+            search: searchTuple,
+            take: baseSearchHitCap,
+            fieldKeyType: FieldKeyType.Id,
+          });
+          return {
+            tableId: table.id,
+            name: table.name,
+            count,
+            hits: records.map((record) => ({ recordId: record.id, title: record.name ?? '' })),
+          };
+        } catch (error) {
+          this.logger.error(
+            `searchAcrossBase failed for table ${table.id}: ${(error as Error).message}`,
+            (error as Error).stack
+          );
+          return null;
+        }
+      })
+    );
+
+    const resultTables = perTable.filter(
+      (table): table is NonNullable<typeof table> => table !== null
+    );
+
+    return {
+      tables: resultTables,
+      total: resultTables.reduce((sum, table) => sum + table.count, 0),
+    };
+  }
 
   async getAggregation(tableId: string, query?: IAggregationRo): Promise<IAggregationVo> {
     const {

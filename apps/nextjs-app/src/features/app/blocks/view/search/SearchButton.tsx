@@ -48,6 +48,7 @@ import { useDebounce, useLocalStorage } from 'react-use';
 import { useEnv } from '@/features/app/hooks/useEnv';
 import { useGridSearchStore } from '../grid/useGridSearchStore';
 import { ToolBarButton } from '../tool-bar/ToolBarButton';
+import { GlobalSearchPanel } from './GlobalSearchPanel';
 import type { ISearchCommandRef } from './SearchCommand';
 import { SearchCommand } from './SearchCommand';
 import type { ISearchCountPaginationRef } from './SearchCountPagination';
@@ -90,6 +91,13 @@ export const SearchButton = (props: ISearchButtonProps) => {
     LocalStorageKeys.EnableGlobalSearch,
     true
   );
+  // Table-vs-base search scope (issue #168 需求②). Base scope searches every table in the base and
+  // shows a results panel instead of the in-grid match navigation. Not available in share views.
+  const [searchScope, setSearchScope] = useLocalStorage<'table' | 'base'>(
+    LocalStorageKeys.SearchScope,
+    'table'
+  );
+  const isBaseScope = !shareView && searchScope === 'base';
   const [lsHideNotMatch, setLsHideNotMatchRow] = useLocalStorage<boolean>(
     LocalStorageKeys.SearchHideNotMatchRow,
     false
@@ -306,196 +314,222 @@ export const SearchButton = (props: ISearchButtonProps) => {
   }, [fieldId, fields, maxSearchFieldCount]);
 
   return active ? (
-    <div
-      className={cn(
-        'left-6 top-60 flex h-7 shrink-0 items-center gap-1 overflow-hidden rounded-xl bg-background p-0 pr-[7px] text-xs border outline-muted-foreground w-80',
-        {
-          outline: isFocused,
-        }
-      )}
-    >
-      <TooltipProvider>
-        <Tooltip>
-          <Popover modal>
-            <PopoverTrigger asChild>
-              <Button
-                variant="ghost"
-                size={'xs'}
-                className="flex shrink-0 items-center justify-center overflow-hidden truncate rounded-none border-r px-2"
-                ref={commandTrigger}
-              >
-                <TooltipTrigger>
-                  <div className="flex items-center gap-1">
-                    {showAlert && <AlertCircle className="size-3 shrink-0" />}
+    <div className="relative">
+      <div
+        className={cn(
+          'left-6 top-60 flex h-7 shrink-0 items-center gap-1 overflow-hidden rounded-xl bg-background p-0 pr-[7px] text-xs border outline-muted-foreground w-80',
+          {
+            outline: isFocused,
+          }
+        )}
+      >
+        <TooltipProvider>
+          <Tooltip>
+            <Popover modal>
+              <PopoverTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size={'xs'}
+                  className="flex shrink-0 items-center justify-center overflow-hidden truncate rounded-none border-r px-2"
+                  ref={commandTrigger}
+                >
+                  <TooltipTrigger>
+                    <div className="flex items-center gap-1">
+                      {showAlert && <AlertCircle className="size-3 shrink-0" />}
 
-                    <span className="truncate" title={searchHeader}>
-                      {searchHeader}
-                    </span>
-                  </div>
-                </TooltipTrigger>
-                {showAlert && (
-                  <TooltipPortal>
-                    <TooltipContent>
-                      <p>
-                        {t('table:table.searchTips.maxFieldTips_limited', {
-                          count: maxSearchFieldCount,
-                        })}
-                      </p>
-                    </TooltipContent>
-                  </TooltipPortal>
+                      <span className="truncate" title={searchHeader}>
+                        {searchHeader}
+                      </span>
+                    </div>
+                  </TooltipTrigger>
+                  {showAlert && (
+                    <TooltipPortal>
+                      <TooltipContent>
+                        <p>
+                          {t('table:table.searchTips.maxFieldTips_limited', {
+                            count: maxSearchFieldCount,
+                          })}
+                        </p>
+                      </TooltipContent>
+                    </TooltipPortal>
+                  )}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="max-w-96 p-1">
+                {fieldId && tableId && (
+                  <SearchCommand
+                    value={fieldId}
+                    hideNotMatchRow={hideNotMatchRow}
+                    onChange={onFieldChangeHandler}
+                    shareView={shareView}
+                    ref={searchCommandRef}
+                    onHideSwitchChange={(checked) => {
+                      setLsHideNotMatchRow(checked);
+                      setHideNotMatchRow(checked);
+                    }}
+                  />
                 )}
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="max-w-96 p-1">
-              {fieldId && tableId && (
-                <SearchCommand
-                  value={fieldId}
-                  hideNotMatchRow={hideNotMatchRow}
-                  onChange={onFieldChangeHandler}
-                  shareView={shareView}
-                  ref={searchCommandRef}
-                  onHideSwitchChange={(checked) => {
-                    setLsHideNotMatchRow(checked);
-                    setHideNotMatchRow(checked);
-                  }}
-                />
-              )}
-            </PopoverContent>
-          </Popover>
-        </Tooltip>
-      </TooltipProvider>
+              </PopoverContent>
+            </Popover>
+          </Tooltip>
+        </TooltipProvider>
 
-      <div className="flex flex-1 justify-between overflow-hidden">
-        <input
-          key={inputKey}
-          ref={ref}
-          className="placeholder:text-muted-foregrounds min-w-0 grow rounded-md bg-transparent px-1 outline-none"
-          placeholder={t('actions.search')}
-          autoComplete="off"
-          autoCorrect="off"
-          spellCheck="false"
-          type="text"
-          value={inputValue || ''}
-          onCompositionStart={() => {
-            searchComposition.current = true;
-          }}
-          onCompositionEnd={() => {
-            searchComposition.current = false;
-          }}
-          onChange={(e) => {
-            if (
-              hasTableUpdatePermission &&
-              shouldTips &&
-              rowCount &&
-              rowCount > RecommendedIndexRow &&
-              shouldAlert &&
-              !shareView &&
-              !tableActivatedIndex?.includes(TableIndex.search) &&
-              e.target.value
-            ) {
-              setAlertVisible(true);
-              return;
-            }
-            if (hasTableUpdatePermission && searchAbnormalIndex.length) {
-              setAlertVisible(true);
-            }
-            setInputValue(e.target.value);
-            if (e.target.value === '') {
-              setSearchCursor(null);
-            }
-          }}
-          onBlur={() => {
-            setIsFocused(false);
-            setInputKey((k) => k + 1);
-          }}
-          onFocus={() => {
-            setIsFocused(true);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              const actionFn = e.shiftKey
-                ? searchPaginationRef?.current?.prevIndex
-                : searchPaginationRef?.current?.nextIndex;
-              actionFn?.();
-            }
-          }}
-        />
-        <div className="flex shrink-0 items-center">
-          {view?.type === ViewType.Grid && (
-            <SearchCountPagination shareView={shareView} ref={searchPaginationRef} />
-          )}
-
-          <X
-            className="hover:text-primary-foregrounds size-4 shrink-0 cursor-pointer font-light"
-            onClick={() => {
-              resetSearch();
-              setActive(false);
+        <div className="flex flex-1 justify-between overflow-hidden">
+          <input
+            key={inputKey}
+            ref={ref}
+            className="placeholder:text-muted-foregrounds min-w-0 grow rounded-md bg-transparent px-1 outline-none"
+            placeholder={t('actions.search')}
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck="false"
+            type="text"
+            value={inputValue || ''}
+            onCompositionStart={() => {
+              searchComposition.current = true;
+            }}
+            onCompositionEnd={() => {
+              searchComposition.current = false;
+            }}
+            onChange={(e) => {
+              if (
+                hasTableUpdatePermission &&
+                shouldTips &&
+                rowCount &&
+                rowCount > RecommendedIndexRow &&
+                shouldAlert &&
+                !shareView &&
+                !tableActivatedIndex?.includes(TableIndex.search) &&
+                e.target.value
+              ) {
+                setAlertVisible(true);
+                return;
+              }
+              if (hasTableUpdatePermission && searchAbnormalIndex.length) {
+                setAlertVisible(true);
+              }
+              setInputValue(e.target.value);
+              if (e.target.value === '') {
+                setSearchCursor(null);
+              }
+            }}
+            onBlur={() => {
+              setIsFocused(false);
+              setInputKey((k) => k + 1);
+            }}
+            onFocus={() => {
+              setIsFocused(true);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                const actionFn = e.shiftKey
+                  ? searchPaginationRef?.current?.prevIndex
+                  : searchPaginationRef?.current?.nextIndex;
+                actionFn?.();
+              }
             }}
           />
-          <Search className="size-4 shrink-0" />
-        </div>
-      </div>
+          <div className="flex shrink-0 items-center">
+            {!isBaseScope && view?.type === ViewType.Grid && (
+              <SearchCountPagination shareView={shareView} ref={searchPaginationRef} />
+            )}
 
-      <AlertDialog open={hasTableUpdatePermission && alertVisible} onOpenChange={setAlertVisible}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('table:import.title.tipsTitle')}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {searchAbnormalIndex.length
-                ? t('table:table.index.repairTip')
-                : t('table:table.index.autoIndexTip', { rowCount: RecommendedIndexRow })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <div className="flex items-center">
-            <Checkbox
-              id="noTips"
-              checked={noPrompt}
-              onCheckedChange={(should: boolean) => {
-                setNoPrompt(should);
+            {!shareView && (
+              <Button
+                variant="ghost"
+                size="xs"
+                className="h-5 shrink-0 px-1 text-[11px] text-muted-foreground"
+                title={
+                  isBaseScope
+                    ? '搜索范围:整个数据库(点击切回当前表格)'
+                    : '搜索范围:当前表格(点击扩展到整个数据库)'
+                }
+                onClick={() => setSearchScope(isBaseScope ? 'table' : 'base')}
+              >
+                {isBaseScope ? '整库' : '本表'}
+              </Button>
+            )}
+
+            <X
+              className="hover:text-primary-foregrounds size-4 shrink-0 cursor-pointer font-light"
+              onClick={() => {
+                resetSearch();
+                setActive(false);
               }}
             />
-            <label
-              htmlFor="noTips"
-              className="pl-2 text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
-            >
-              {t('table:import.tips.noTips')}
-            </label>
+            <Search className="size-4 shrink-0" />
           </div>
-          <AlertDialogFooter>
-            <AlertDialogCancel
-              onClick={() => {
-                setShouldAlert(!noPrompt);
-                setShouldTips(false);
-              }}
-            >
-              {searchAbnormalIndex?.length
-                ? t('table:table.index.ignoreIndexError')
-                : t('table:table.index.keepAsIs')}
-            </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={async (e) => {
-                if (searchAbnormalIndex?.length) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  tableId && baseId && (await repairIndexFn(TableIndex.search));
-                  setAlertVisible(false);
-                  return;
-                }
-                commandTrigger?.current?.click();
-                setTimeout(() => {
-                  searchCommandRef?.current?.toggleSearchIndex();
+        </div>
+
+        <AlertDialog open={hasTableUpdatePermission && alertVisible} onOpenChange={setAlertVisible}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t('table:import.title.tipsTitle')}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {searchAbnormalIndex.length
+                  ? t('table:table.index.repairTip')
+                  : t('table:table.index.autoIndexTip', { rowCount: RecommendedIndexRow })}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <div className="flex items-center">
+              <Checkbox
+                id="noTips"
+                checked={noPrompt}
+                onCheckedChange={(should: boolean) => {
+                  setNoPrompt(should);
+                }}
+              />
+              <label
+                htmlFor="noTips"
+                className="pl-2 text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+              >
+                {t('table:import.tips.noTips')}
+              </label>
+            </div>
+            <AlertDialogFooter>
+              <AlertDialogCancel
+                onClick={() => {
                   setShouldAlert(!noPrompt);
-                }, 0);
-              }}
-            >
-              {searchAbnormalIndex?.length
-                ? t('table:table.index.repair')
-                : t('table:table.index.enableIndex')}
-              {repairIndexLoading && <Spin className="size-3" />}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+                  setShouldTips(false);
+                }}
+              >
+                {searchAbnormalIndex?.length
+                  ? t('table:table.index.ignoreIndexError')
+                  : t('table:table.index.keepAsIs')}
+              </AlertDialogCancel>
+              <AlertDialogAction
+                onClick={async (e) => {
+                  if (searchAbnormalIndex?.length) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    tableId && baseId && (await repairIndexFn(TableIndex.search));
+                    setAlertVisible(false);
+                    return;
+                  }
+                  commandTrigger?.current?.click();
+                  setTimeout(() => {
+                    searchCommandRef?.current?.toggleSearchIndex();
+                    setShouldAlert(!noPrompt);
+                  }, 0);
+                }}
+              >
+                {searchAbnormalIndex?.length
+                  ? t('table:table.index.repair')
+                  : t('table:table.index.enableIndex')}
+                {repairIndexLoading && <Spin className="size-3" />}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+      {isBaseScope && value && baseId && (
+        <GlobalSearchPanel
+          baseId={baseId}
+          search={value}
+          className="absolute left-0 top-full z-50 mt-1"
+          onNavigate={() => setActive(false)}
+        />
+      )}
     </div>
   ) : (
     <ToolBarButton
