@@ -16,6 +16,7 @@ import { useTranslation } from 'next-i18next';
 import { useEffect, useRef } from 'react';
 import { tableConfig } from '@/features/i18n/table.config';
 import { useGridSearchStore } from '../../grid/useGridSearchStore';
+import { useGridZoomStore } from '../../grid/useGridZoomStore';
 import { useToolbarChange } from '../../hooks/useToolbarChange';
 import { ToolBarButton } from '../ToolBarButton';
 import { FillTemplateColumnsButton } from './FillTemplateColumnsButton';
@@ -27,6 +28,9 @@ export const GridViewOperators: React.FC<{ disabled?: boolean }> = (props) => {
   const fields = useFields();
   const allFields = useFields({ withHidden: true, withDenied: true });
   const { gridRef, setHighlightedFieldId } = useGridSearchStore();
+  // #88: show the current grid zoom (only when != 100%); click to reset to 100%.
+  const zoom = useGridZoomStore((state) => (view?.id ? state.zoomMap[view.id] ?? 1 : 1));
+  const resetZoom = useGridZoomStore((state) => state.resetZoom);
   const {
     onFilterChange,
     onRowHeightChange,
@@ -175,6 +179,16 @@ export const GridViewOperators: React.FC<{ disabled?: boolean }> = (props) => {
           </ToolBarButton>
         )}
       </RowHeight>
+      {zoom !== 1 && (
+        <ToolBarButton
+          disabled={disabled}
+          className="tabular-nums"
+          title="表格缩放 · 点击复位到 100%（Ctrl + 滚轮缩放，Ctrl + 0 复位）"
+          onClick={() => view?.id && resetZoom(view.id)}
+        >
+          <span className="text-xs">{Math.round(zoom * 100)}%</span>
+        </ToolBarButton>
+      )}
       {/* 制片模板表专用：补全各工序缺失的 纳期/产物/审核人员 列（非模板表不显示）。 */}
       <FillTemplateColumnsButton />
     </div>

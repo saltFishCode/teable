@@ -7,6 +7,7 @@ export enum LocalStorageKeys {
   ViewFromData = 'ls_view_form_data',
   ViewFromMode = 'ls_view_form_mode',
   ViewGridCollapsedGroup = 'ls_view_grid_collapsed_group',
+  GridZoom = 'ls_grid_zoom',
   ViewKanbanCollapsedStack = 'ls_view_kanban_collapsed_stack',
   CompletedGuideMap = 'ls_completed_guide_map',
   ImportAlert = 'ls_import_alert',
