@@ -64,7 +64,7 @@ import {
   PendingUploadContext,
   isNeedPersistEditing,
 } from '@teable/sdk';
-import { GRID_DEFAULT } from '@teable/sdk/components/grid/configs';
+import { GRID_DEFAULT, gridTheme } from '@teable/sdk/components/grid/configs';
 import { useScrollFrameRate } from '@teable/sdk/components/grid/hooks';
 import { ReactQueryKeys } from '@teable/sdk/config';
 import {
@@ -128,6 +128,7 @@ import { DomBox } from './DomBox';
 import { useCollaborate, useSelectionOperation } from './hooks';
 import { useIsSelectionLoaded } from './hooks/useIsSelectionLoaded';
 import { useGridSearchStore } from './useGridSearchStore';
+import { GRID_ZOOM, useGridZoomStore } from './useGridZoomStore';
 import { buildFillSelectionPaste, getEffectRows, shouldUseDeleteSelectionStream } from './utils';
 import { getSyncCopyData } from './utils/getSyncCopyData';
 import {
@@ -142,6 +143,9 @@ interface IGridViewBaseInnerProps {
 }
 
 const { scrollBuffer, columnAppendBtnWidth } = GRID_DEFAULT;
+
+// #88 zoom helper: multiply a base pixel size by the current zoom (1 = untouched).
+const scaleSize = (base: number, zoom: number) => (zoom === 1 ? base : Math.round(base * zoom));
 
 export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
   props: IGridViewBaseInnerProps
@@ -206,9 +210,58 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
     });
   }, [isTouchDevice, frozenFieldId, columns, allFields, frozenColumnCountOption]);
   const { cells: taskStatusCells, fieldMap: taskStatusFieldMap } = taskStatusCollection ?? {};
-  const rowHeight = GIRD_ROW_HEIGHT_DEFINITIONS[view?.options?.rowHeight ?? RowHeightLevel.Short];
-  const columnHeaderHeight =
-    GIRD_FIELD_NAME_HEIGHT_DEFINITIONS[view?.options?.fieldNameDisplayLines ?? 1];
+  // #88 Ctrl+scroll zoom: a per-view, per-device multiplier applied to sizing-only props at the app
+  // layer (row height, header height, column widths, theme font/icon sizes). The grid core is never
+  // told about "zoom" — it just receives bigger cells — so hit-testing, scrolling and editors stay
+  // correct for free. Trade-off: constants baked into the renderers (cell padding, line-height) don't
+  // scale, so wrapped multi-line text can crowd at high zoom; single-line (the default) is unaffected.
+  const zoom = useGridZoomStore((state) => (activeViewId ? state.zoomMap[activeViewId] ?? 1 : 1));
+  const hydrateZoom = useGridZoomStore((state) => state.hydrate);
+  const adjustZoom = useGridZoomStore((state) => state.adjustZoom);
+  const resetZoom = useGridZoomStore((state) => state.resetZoom);
+  const rowHeight = scaleSize(
+    GIRD_ROW_HEIGHT_DEFINITIONS[view?.options?.rowHeight ?? RowHeightLevel.Short],
+    zoom
+  );
+  const columnHeaderHeight = scaleSize(
+    GIRD_FIELD_NAME_HEIGHT_DEFINITIONS[view?.options?.fieldNameDisplayLines ?? 1],
+    zoom
+  );
+  const scaledColumns = useMemo(() => {
+    if (zoom === 1) return columns;
+    return columns.map((column) => ({
+      ...column,
+      width: Math.round((column.width ?? GRID_DEFAULT.columnWidth) * zoom),
+    }));
+  }, [columns, zoom]);
+  const scaledTheme = useMemo(() => {
+    if (zoom === 1) return theme;
+    const scale = (value: number) => Math.round(value * zoom);
+    // useGridTheme() only overrides colors, so the base sizes come from the default gridTheme.
+    return {
+      ...theme,
+      fontSizeXXS: scale(gridTheme.fontSizeXXS),
+      fontSizeXS: scale(gridTheme.fontSizeXS),
+      fontSizeSM: scale(gridTheme.fontSizeSM),
+      fontSizeMD: scale(gridTheme.fontSizeMD),
+      fontSizeLG: scale(gridTheme.fontSizeLG),
+      iconSizeXS: scale(gridTheme.iconSizeXS),
+      iconSizeSM: scale(gridTheme.iconSizeSM),
+      iconSizeMD: scale(gridTheme.iconSizeMD),
+      iconSizeLG: scale(gridTheme.iconSizeLG),
+      avatarSizeXS: scale(gridTheme.avatarSizeXS),
+      avatarSizeSM: scale(gridTheme.avatarSizeSM),
+      avatarSizeMD: scale(gridTheme.avatarSizeMD),
+    };
+  }, [theme, zoom]);
+  const handleColumnResize = useCallback(
+    (column: Parameters<typeof onColumnResize>[0], newSize: number, colIndex: number) => {
+      // The grid reports newSize in the zoomed coordinate space; persist the unscaled width so a
+      // future zoom change (or reset) never corrupts saved column widths.
+      onColumnResize(column, zoom === 1 ? newSize : Math.round(newSize / zoom), colIndex);
+    },
+    [onColumnResize, zoom]
+  );
   // Manual per-row background color: stored in this view's options as recordId -> color token.
   const rowColorMap = (view?.options as IGridViewOptions | undefined)?.rowColorMap;
   const getRowBackgroundColor = useCallback(
@@ -1600,11 +1653,48 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
     }
   };
 
+  // #88: hydrate persisted zoom once (in an effect, to avoid SSR/CSR mismatch on first paint).
+  useEffect(() => {
+    hydrateZoom();
+  }, [hydrateZoom]);
+
+  // #88: Ctrl/Cmd + wheel (incl. trackpad pinch, which browsers report as ctrlKey wheel) zooms the
+  // grid. A capture-phase listener + stopPropagation intercepts the event before the grid's own
+  // wheel-to-scroll handler runs. A light time-throttle keeps a fast pinch from jumping min→max.
+  const lastZoomTsRef = useRef(0);
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !activeViewId) return;
+    const onWheelCapture = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.timeStamp - lastZoomTsRef.current < 60) return;
+      lastZoomTsRef.current = event.timeStamp;
+      adjustZoom(activeViewId, event.deltaY < 0 ? GRID_ZOOM.step : -GRID_ZOOM.step);
+    };
+    container.addEventListener('wheel', onWheelCapture, { capture: true, passive: false });
+    return () => container.removeEventListener('wheel', onWheelCapture, { capture: true });
+  }, [activeViewId, adjustZoom]);
+
+  // #88: Ctrl/Cmd + 0 resets zoom to 100%.
+  useEffect(() => {
+    if (!activeViewId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === '0') {
+        event.preventDefault();
+        resetZoom(activeViewId);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeViewId, resetZoom]);
+
   return (
     <div ref={containerRef} className="relative size-full">
       <Grid
         ref={gridRef}
-        theme={theme}
+        theme={scaledTheme}
         style={{ pointerEvents: inPrefilling || inPresorting ? 'none' : 'auto' }}
         draggable={draggable}
         isTouchDevice={isTouchDevice}
@@ -1613,7 +1703,7 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
         columnHeaderHeight={columnHeaderHeight}
         freezeColumnCount={frozenColumnCount}
         columnStatistics={columnStatistics}
-        columns={columns}
+        columns={scaledColumns}
         commentCountMap={commentCountMap}
         customIcons={customIcons}
         rowControls={rowControls}
@@ -1638,7 +1728,7 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
         onCellDblClick={onCellDblClick}
         onColumnAppend={getAuthorizedFunction(onColumnAppend, 'field|create')}
         onColumnFreeze={getAuthorizedFunction(onColumnFreeze, 'view|update')}
-        onColumnResize={getAuthorizedFunction(onColumnResize, 'view|update')}
+        onColumnResize={getAuthorizedFunction(handleColumnResize, 'view|update')}
         onColumnOrdered={getAuthorizedFunction(onColumnOrdered, 'view|update')}
         onContextMenu={onContextMenu}
         onGroupHeaderContextMenu={onGroupHeaderContextMenu}
@@ -1704,7 +1794,7 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
           >
             <Grid
               ref={prefillingGridRef}
-              theme={theme}
+              theme={scaledTheme}
               scrollBufferX={
                 permission['field|create'] ? scrollBuffer + columnAppendBtnWidth : scrollBuffer
               }
@@ -1716,7 +1806,7 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
               rowControls={rowControls}
               draggable={DraggableType.None}
               selectable={SelectableType.Cell}
-              columns={columns}
+              columns={scaledColumns}
               commentCountMap={commentCountMap}
               columnHeaderHeight={0}
               freezeColumnCount={frozenColumnCount}
@@ -1739,7 +1829,7 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
         >
           <Grid
             ref={presortGridRef}
-            theme={theme}
+            theme={scaledTheme}
             scrollBufferX={
               permission['field|create'] ? scrollBuffer + columnAppendBtnWidth : scrollBuffer
             }
@@ -1751,7 +1841,7 @@ export const GridViewBaseInner: React.FC<IGridViewBaseInnerProps> = (
             rowControls={rowControls}
             draggable={DraggableType.None}
             selectable={SelectableType.Cell}
-            columns={columns}
+            columns={scaledColumns}
             columnHeaderHeight={0}
             commentCountMap={commentCountMap}
             freezeColumnCount={frozenColumnCount}
