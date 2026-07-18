@@ -4,7 +4,7 @@ name: build & deploy (zot)
 
 on:
   push:
-    branches: [deploy]
+    branches: [deploy,"release/**"]
   workflow_dispatch:
 
 # 避免并发部署互相打架
